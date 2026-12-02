@@ -2,7 +2,7 @@
   "meta": {
     "generator": "tools/zh-bootstrap.mjs",
     "upstream": "HEAD",
-    "count": 516,
+    "count": 520,
     "note": "en/zh 为精确文本(多行用 \\n 连接);en 唯一时唯一匹配,occ 表示取第几次出现",
     "discoveredAt": "2026-11-21T14:09:30.397Z"
   },
@@ -35,12 +35,6 @@
       "file": "cli/src/lib.rs",
       "en": "    eprintln!(\"usage: esp32sim [--chip esp32|s3|c3|c6|p4|s31] --boot rom|app --bootloader B.bin --ptable P.bin --app A.bin [--elf X.elf]... [options]\");\n    eprintln!(\"       esp32sim --flash-image flash.bin --boot rom [options]            (a whole flash dump instead of the three images)\");\n    eprintln!(\"       default chip here: {}; esp32sim-c3/c6/p4/s31 are --chip c3 / c6 / p4 / s31\", chip);",
       "zh": "    eprintln!(\"usage: esp32sim [--chip esp32|s3|c3|c6|p4|s31] --boot rom|app [选项]\");\n    eprintln!(\"       --bootloader B.bin --ptable P.bin --app A.bin [--elf X.elf]...\");\n    eprintln!(\"       esp32sim --flash-image flash.bin --boot rom [选项]            用整份 flash 转储代替上面三个镜像\");\n    eprintln!(\"       本机默认芯片：{}；esp32sim-c3/c6/p4/s31 就是 --chip c3 / c6 / p4 / s31\", chip);",
-      "occ": 1
-    },
-    {
-      "file": "cli/src/lib.rs",
-      "en": "    eprintln!(\"                        debugging; --no-jit is the oracle when a result looks wrong\");",
-      "zh": "    eprintln!(\"                        调试用。结果看着不对时，先加 --no-jit 再跑一遍，作为基准\");",
       "occ": 1
     },
     {
@@ -261,24 +255,6 @@
     },
     {
       "file": "cli/src/lib.rs",
-      "en": "        if !o.wifi.is_empty() { usage_error(\"--wifi-sta and --wifi together (a virtual access point and a virtual station at once) are not modelled yet\"); }",
-      "zh": "        if !o.wifi.is_empty() { usage_error(\"--wifi-sta: 不能和 --wifi 同时给，接入点加站点这种共存目前尚未建模。\"); }",
-      "occ": 1
-    },
-    {
-      "file": "cli/src/lib.rs",
-      "en": "        if o.net_given { usage_error(\"--net configures the network behind --wifi's access point; with --wifi-sta the network is the guest's own\"); }",
-      "zh": "        if o.net_given { usage_error(\"--net: 只能配 --wifi 接入点背后的网络，用 --wifi-sta 时网络由客户机自己提供。\"); }",
-      "occ": 1
-    },
-    {
-      "file": "cli/src/lib.rs",
-      "en": "    if !o.hostfwd.is_empty() && !matches!(o.net.split(',').next(), Some(\"nat\" | \"user\")) { usage_error(\"--hostfwd requires --net nat\"); }",
-      "zh": "    if !o.hostfwd.is_empty() && !matches!(o.net.split(',').next(), Some(\"nat\" | \"user\")) { usage_error(\"--hostfwd: 需要 --net nat 或 --net user。\"); }",
-      "occ": 1
-    },
-    {
-      "file": "cli/src/lib.rs",
       "en": "    if (o.ble_observe || o.ble_scan) && !o.ble_full { usage_error(\"BLE central/observer use requires --ble full\"); }",
       "zh": "    if (o.ble_observe || o.ble_scan) && !o.ble_full { usage_error(\"--ble-scan: 需要 --ble full，--ble-observe 同理；central 和 observer 要走 HCI 模式。\"); }",
       "occ": 1
@@ -393,12 +369,6 @@
     },
     {
       "file": "cli/src/lib.rs",
-      "en": "    m.bus.board = esp32s3::board::make_board(&o.board).unwrap_or_else(|| { eprintln!(\"unknown board '{}' (atech14, waveshare-cam, waveshare-lcd4b, waveshare-amoled18-v2, stopwatch, none)\", o.board); std::process::exit(2) });",
-      "zh": "    m.bus.board = esp32s3::board::make_board(&o.board).unwrap_or_else(|| { eprintln!(\"--board: 没有 '{}' 这块板，可选 atech14、waveshare-cam、waveshare-lcd4b、waveshare-amoled18-v2、stopwatch、none。\", o.board); std::process::exit(2) });",
-      "occ": 1
-    },
-    {
-      "file": "cli/src/lib.rs",
       "en": "        assert_eq!(m.bus.board.name(), \"waveshare-amoled18-v2\", \"--measured-te requires the AMOLED V2 board\");",
       "zh": "        if m.bus.board.name() != \"waveshare-amoled18-v2\" { usage_error(\"--measured-te: 只支持 waveshare-amoled18-v2。\"); }",
       "occ": 1
@@ -431,12 +401,6 @@
       "file": "cli/src/lib.rs",
       "en": "        if on { eprintln!(\"{} is not available on the C3\", flag); std::process::exit(2); }",
       "zh": "        if on { usage_error(&format!(\"{flag}: C3 上不支持，请去掉它。\")); }",
-      "occ": 1
-    },
-    {
-      "file": "cli/src/lib.rs",
-      "en": "    m.bus.board = esp32::board::make_board(board).unwrap_or_else(|| usage_error(&format!(\"unknown classic ESP32 board '{board}' (none, bare, esp32dev, ttgo-tdisplay, cyd, ai-thinker-cam, ulanzi-tc001)\")));",
-      "zh": "    m.bus.board = esp32::board::make_board(board).unwrap_or_else(|| usage_error(&format!(\"--board: 经典 ESP32 上没有 '{board}' 这块板，可选 none、bare、esp32dev、ttgo-tdisplay、cyd、ai-thinker-cam、ulanzi-tc001。\")));",
       "occ": 1
     },
     {
@@ -495,12 +459,6 @@
     },
     {
       "file": "cli/src/lib.rs",
-      "en": "    if !board.set_imu_motion(mode) { usage_error(&format!(\"--imu-motion: board '{}' has no IMU model (waveshare-amoled18-v2 on the S3, mosaico on the S31)\", board.name())); }",
-      "zh": "    if !board.set_imu_motion(mode) { usage_error(&format!(\"--imu-motion: 开发板 '{}' 上没有 IMU 模型，S3 用 waveshare-amoled18-v2，S31 用 mosaico。\", board.name())); }",
-      "occ": 1
-    },
-    {
-      "file": "cli/src/lib.rs",
       "en": "        let text = std::fs::read_to_string(path).unwrap_or_else(|e| usage_error(&format!(\"--usb-host {path}: {e}\")));",
       "zh": "        let text = std::fs::read_to_string(path).unwrap_or_else(|e| usage_error(&file_error(\"--usb-host\", path, &e)));",
       "occ": 1
@@ -526,7 +484,7 @@
     {
       "file": "cli/src/lib.rs",
       "en": "        Some(r) => match std::fs::read(r) { Ok(d) => { m.load_rom(&d).expect(\"rom\"); eprintln!(\"[emu] ROM loaded from {}\", r.display()); } Err(e) => eprintln!(\"[emu] no ROM ({}): {}\", r.display(), e) },\n        None if boot == \"rom\" => { eprintln!(\"[emu] no {} mask ROM ELF found (pass --rom, or use --boot app)\", S::NAME); std::process::exit(2) }",
-      "zh": "        Some(r) => match std::fs::read(r) {\n            Ok(d) => { m.load_rom(&d).unwrap_or_else(|e| { eprintln!(\"[emu] ROM {} 无法加载:{e}\", r.display()); std::process::exit(2) }); eprintln!(\"[emu] ROM loaded from {}\", r.display()); }\n            Err(e) => eprintln!(\"[emu] 没能读取 ROM({}):{e}\", r.display()),\n        },\n        None if boot == \"rom\" => { eprintln!(\"[emu] 没找到 {} 的 mask ROM ELF(请传 --rom,或改用 --boot app)\", S::NAME); std::process::exit(2) }",
+      "zh": "        Some(r) => match std::fs::read(r) {\n            Ok(d) => { m.load_rom(&d).unwrap_or_else(|e| { eprintln!(\"[emu] ROM {} 无法加载：{e}\", r.display()); std::process::exit(2) }); eprintln!(\"[emu] ROM loaded from {}\", r.display()); }\n            Err(e) => eprintln!(\"[emu] 没能读取 ROM({}):{e}\", r.display()),\n        },\n        None if boot == \"rom\" => { eprintln!(\"[emu] 没找到 {} 的 mask ROM ELF（请传 --rom,或改用 --boot app)\", S::NAME); std::process::exit(2) }",
       "occ": 1
     },
     {
@@ -801,12 +759,6 @@
     },
     {
       "file": "cli/tests/wifi_sta_option.rs",
-      "en": "        (&[\"--chip\", \"esp32\", \"--wifi-sta\", \"ssid=lab\", \"--wifi\", \"ssid=demo\"][..], \"are not modelled yet\"),",
-      "zh": "        (&[\"--chip\", \"esp32\", \"--wifi-sta\", \"ssid=lab\", \"--wifi\", \"ssid=demo\"][..], \"目前尚未建模\"),",
-      "occ": 1
-    },
-    {
-      "file": "cli/tests/wifi_sta_option.rs",
       "en": "        (&[\"--chip\", \"esp32\", \"--wifi-sta\", \"ssid=lab\", \"--wifi-sta\", \"ssid=lab2\"][..], \"one for now\"),",
       "zh": "        (&[\"--chip\", \"esp32\", \"--wifi-sta\", \"ssid=lab\", \"--wifi-sta\", \"ssid=lab2\"][..], \"目前只支持一个\"),",
       "occ": 1
@@ -922,7 +874,7 @@
     {
       "file": "esp-soc/src/image.rs",
       "en": "    if d.len() < 24 || d[0] != 0xE9 { return Err(\"not an ESP image (magic 0xE9 missing)\".into()); }",
-      "zh": "    if d.len() < 24 || d[0] != 0xE9 { return Err(\"不是 ESP 镜像(缺少 magic 0xE9)\".into()); }",
+      "zh": "    if d.len() < 24 || d[0] != 0xE9 { return Err(\"不是 ESP 镜像（缺少 magic 0xE9)\".into()); }",
       "occ": 1
     },
     {
@@ -1774,7 +1726,7 @@
     {
       "file": "web/index.html",
       "en": "      <dt>Firmware</dt><dd>the Mosaico's factory firmware (ESP-Claw) runs to its home screen</dd>",
-      "zh": "      <dt>固件</dt><dd>Mosaico 的出厂固件(ESP-Claw)能跑到它的主屏</dd>",
+      "zh": "      <dt>固件</dt><dd>Mosaico 的出厂固件（ESP-Claw)能跑到它的主屏</dd>",
       "occ": 1
     },
     {
@@ -1870,7 +1822,7 @@
     {
       "file": "web/index.html",
       "en": "  <p>Third-party pieces on this site: the mask ROM ELFs (Apache-2.0, espressif/esp-rom-elfs), the Linux flash image (GPL-3.0, svermigo/Linux-on-esp32-S3), Pocket Tank (MIT, mediacutlet/pocket-tank), the MicroPython ESP32_GENERIC image (MIT, micropython.org) with Russ Hughes's st7789py driver and fonts (MIT, russhughes/st7789py_mpy), xterm.js (MIT), dpkt-js for the Network panel (BSD-3-Clause, vendored in vendor/dpkt-js), the Scintilla synth for the ESP32-P4 (GPL-3.0, joakimeriksson/esp32; licences in wasm/fw/public/p4-scintilla-NOTICE.txt). The demos run entirely in your browser.</p>",
-      "zh": "  <p>本站包含的第三方部件：mask ROM ELF(Apache-2.0,espressif/esp-rom-elfs)、Linux flash 镜像(GPL-3.0,svermigo/Linux-on-esp32-S3)、Pocket Tank(MIT,mediacutlet/pocket-tank)、MicroPython 的 ESP32_GENERIC 镜像(MIT,micropython.org)及其 Russ Hughes 的 st7789py 驱动和字体(MIT,russhughes/st7789py_mpy)、xterm.js(MIT)、网络面板用的 dpkt-js（BSD-3-Clause，放在 vendor/dpkt-js）、给 ESP32-P4 的 Scintilla 合成器（GPL-3.0,joakimeriksson/esp32;许可证在 wasm/fw/public/p4-scintilla-NOTICE.txt）。演示完全在你的浏览器里运行。</p>",
+      "zh": "  <p>本站包含的第三方部件：mask ROM ELF(Apache-2.0,espressif/esp-rom-elfs)、Linux flash 镜像（GPL-3.0,svermigo/Linux-on-esp32-S3)、Pocket Tank(MIT,mediacutlet/pocket-tank)、MicroPython 的 ESP32_GENERIC 镜像（MIT,micropython.org)及其 Russ Hughes 的 st7789py 驱动和字体（MIT,russhughes/st7789py_mpy)、xterm.js(MIT)、网络面板用的 dpkt-js（BSD-3-Clause，放在 vendor/dpkt-js）、给 ESP32-P4 的 Scintilla 合成器（GPL-3.0,joakimeriksson/esp32;许可证在 wasm/fw/public/p4-scintilla-NOTICE.txt）。演示完全在你的浏览器里运行。</p>",
       "occ": 1
     },
     {
@@ -2044,19 +1996,19 @@
     {
       "file": "web/run.html",
       "en": "      <div class=\"row\" id=\"mosaicobuttons\" style=\"display:none;margin-top:8px\"><span class=\"boardbtn\" data-pin=\"7\">AI button (GPIO 7)</span><span class=\"boardbtn\" data-pin=\"61\">Boot key (GPIO 61)</span><span class=\"st\">click = single press, hold = long press</span><span class=\"led\" id=\"mosaicomotor\" title=\"vibration motor (GPIO 8)\"></span><span class=\"st\">vibration motor</span></div>",
-      "zh": "      <div class=\"row\" id=\"mosaicobuttons\" style=\"display:none;margin-top:8px\"><span class=\"boardbtn\" data-pin=\"7\">AI 按钮(GPIO 7)</span><span class=\"boardbtn\" data-pin=\"61\">启动键(GPIO 61)</span><span class=\"st\">点击 = 短按，按住 = 长按</span><span class=\"led\" id=\"mosaicomotor\" title=\"震动马达(GPIO 8)\"></span><span class=\"st\">震动马达</span></div>",
+      "zh": "      <div class=\"row\" id=\"mosaicobuttons\" style=\"display:none;margin-top:8px\"><span class=\"boardbtn\" data-pin=\"7\">AI 按钮（GPIO 7)</span><span class=\"boardbtn\" data-pin=\"61\">启动键（GPIO 61)</span><span class=\"st\">点击 = 短按，按住 = 长按</span><span class=\"led\" id=\"mosaicomotor\" title=\"震动马达（GPIO 8)\"></span><span class=\"st\">震动马达</span></div>",
       "occ": 1
     },
     {
       "file": "web/run.html",
       "en": "      <div class=\"row\" id=\"tdbuttons\" style=\"display:none;margin-top:8px\"><span class=\"boardbtn\" data-pin=\"0\">left (GPIO 0)</span><span class=\"boardbtn\" data-pin=\"35\">right (GPIO 35)</span><span class=\"st\">the board's two buttons</span></div>",
-      "zh": "      <div class=\"row\" id=\"tdbuttons\" style=\"display:none;margin-top:8px\"><span class=\"boardbtn\" data-pin=\"0\">左键(GPIO 0)</span><span class=\"boardbtn\" data-pin=\"35\">右键(GPIO 35)</span><span class=\"st\">这块开发板的两个按键</span></div>",
+      "zh": "      <div class=\"row\" id=\"tdbuttons\" style=\"display:none;margin-top:8px\"><span class=\"boardbtn\" data-pin=\"0\">左键（GPIO 0)</span><span class=\"boardbtn\" data-pin=\"35\">右键（GPIO 35)</span><span class=\"st\">这块开发板的两个按键</span></div>",
       "occ": 1
     },
     {
       "file": "web/run.html",
       "en": "      <div class=\"row\" id=\"tc001buttons\" style=\"display:none;margin-top:8px\"><span class=\"boardbtn\" data-pin=\"26\">left (GPIO 26)</span><span class=\"boardbtn\" data-pin=\"27\">select (GPIO 27)</span><span class=\"boardbtn\" data-pin=\"14\">right (GPIO 14)</span><span class=\"st\">the clock's three buttons</span></div>",
-      "zh": "      <div class=\"row\" id=\"tc001buttons\" style=\"display:none;margin-top:8px\"><span class=\"boardbtn\" data-pin=\"26\">左(GPIO 26)</span><span class=\"boardbtn\" data-pin=\"27\">选择(GPIO 27)</span><span class=\"boardbtn\" data-pin=\"14\">右(GPIO 14)</span><span class=\"st\">这块时钟的三个按键</span></div>",
+      "zh": "      <div class=\"row\" id=\"tc001buttons\" style=\"display:none;margin-top:8px\"><span class=\"boardbtn\" data-pin=\"26\">左（GPIO 26)</span><span class=\"boardbtn\" data-pin=\"27\">选择（GPIO 27)</span><span class=\"boardbtn\" data-pin=\"14\">右（GPIO 14)</span><span class=\"st\">这块时钟的三个按键</span></div>",
       "occ": 1
     },
     {
@@ -2098,7 +2050,7 @@
     {
       "file": "web/run.html",
       "en": "    <div class=\"card\" id=\"tftcard\"><div class=\"row\"><strong>Display (readable)</strong><span class=\"st\">ST7735 160×80, decoded from the bit‑banged SPI</span></div><canvas id=\"tftbig\" width=\"160\" height=\"80\"></canvas></div>",
-      "zh": "    <div class=\"card\" id=\"tftcard\"><div class=\"row\"><strong>显示（可读）</strong><span class=\"st\">ST7735 160×80，从位翻转(bit-banged)的 SPI 解码而来</span></div><canvas id=\"tftbig\" width=\"160\" height=\"80\"></canvas></div>",
+      "zh": "    <div class=\"card\" id=\"tftcard\"><div class=\"row\"><strong>显示（可读）</strong><span class=\"st\">ST7735 160×80，从位翻转（bit-banged)的 SPI 解码而来</span></div><canvas id=\"tftbig\" width=\"160\" height=\"80\"></canvas></div>",
       "occ": 1
     },
     {
@@ -2110,7 +2062,7 @@
     {
       "file": "web/run.html",
       "en": "        <button class=\"on chiptab\" data-src=\"usb\">USB‑CDC (Serial)</button><button class=\"chiptab\" data-src=\"uart0\">UART0 (ROM/bootloader)</button><button class=\"chiptab\" data-src=\"term\">Terminal (UART0, xterm.js)</button><button class=\"chiptab\" data-src=\"all\">both</button><button data-src=\"node0\" class=\"nodetab\" style=\"display:none\">node 1</button><button data-src=\"node1\" class=\"nodetab\" style=\"display:none\">node 2</button><button data-src=\"all\" class=\"nodetab\" style=\"display:none\">both consoles</button><button data-src=\"uart0+c6\" class=\"c6tab\" style=\"display:none\">both chips</button><button data-src=\"c6\" class=\"c6tab\" style=\"display:none\">ESP32‑C6 (co‑processor)</button>",
-      "zh": "        <button class=\"on chiptab\" data-src=\"usb\">USB‑CDC（串口）</button><button class=\"chiptab\" data-src=\"uart0\">UART0(ROM/bootloader)</button><button class=\"chiptab\" data-src=\"term\">终端(UART0,xterm.js)</button><button class=\"chiptab\" data-src=\"all\">两者</button><button data-src=\"node0\" class=\"nodetab\" style=\"display:none\">节点 1</button><button data-src=\"node1\" class=\"nodetab\" style=\"display:none\">节点 2</button><button data-src=\"all\" class=\"nodetab\" style=\"display:none\">两个控制台</button><button data-src=\"uart0+c6\" class=\"c6tab\" style=\"display:none\">两颗芯片</button><button data-src=\"c6\" class=\"c6tab\" style=\"display:none\">ESP32‑C6（协处理器）</button>",
+      "zh": "        <button class=\"on chiptab\" data-src=\"usb\">USB‑CDC（串口）</button><button class=\"chiptab\" data-src=\"uart0\">UART0(ROM/bootloader)</button><button class=\"chiptab\" data-src=\"term\">终端（UART0,xterm.js)</button><button class=\"chiptab\" data-src=\"all\">两者</button><button data-src=\"node0\" class=\"nodetab\" style=\"display:none\">节点 1</button><button data-src=\"node1\" class=\"nodetab\" style=\"display:none\">节点 2</button><button data-src=\"all\" class=\"nodetab\" style=\"display:none\">两个控制台</button><button data-src=\"uart0+c6\" class=\"c6tab\" style=\"display:none\">两颗芯片</button><button data-src=\"c6\" class=\"c6tab\" style=\"display:none\">ESP32‑C6（协处理器）</button>",
       "occ": 1
     },
     {
@@ -2326,13 +2278,13 @@
     {
       "file": "web/workbench.js",
       "en": "    'xiao-esp32c6': { soc: 'ESP32-C6 rev 0', cpu: '1× RISC-V RV32IMAC @ 160 MHz', board: 'Seeed Studio XIAO ESP32-C6', peripherals: 'user LED (GPIO 15, low active) · BOOT button (GPIO 9) · RF switch' },",
-      "zh": "    'xiao-esp32c6': { soc: 'ESP32-C6 rev 0', cpu: '1× RISC-V RV32IMAC @ 160 MHz', board: 'Seeed Studio XIAO ESP32-C6', peripherals: '用户 LED（GPIO 15，低电平有效） · BOOT 按键(GPIO 9) · RF 开关' },",
+      "zh": "    'xiao-esp32c6': { soc: 'ESP32-C6 rev 0', cpu: '1× RISC-V RV32IMAC @ 160 MHz', board: 'Seeed Studio XIAO ESP32-C6', peripherals: '用户 LED（GPIO 15，低电平有效） · BOOT 按键（GPIO 9) · RF 开关' },",
       "occ": 1
     },
     {
       "file": "web/workbench.js",
       "en": "    esp32: { soc: 'ESP32-D0WD rev 3', cpu: '2× Xtensa LX6 @ 240 MHz', board: 'Bare ESP32 (esp32dev)', peripherals: 'UART · timers · flash' },",
-      "zh": "    esp32: { soc: 'ESP32-D0WD rev 3', cpu: '2× Xtensa LX6 @ 240 MHz', board: 'ESP32 裸模块(esp32dev)', peripherals: 'UART · 定时器 · flash' },",
+      "zh": "    esp32: { soc: 'ESP32-D0WD rev 3', cpu: '2× Xtensa LX6 @ 240 MHz', board: 'ESP32 裸模块（esp32dev)', peripherals: 'UART · 定时器 · flash' },",
       "occ": 1
     },
     {
@@ -2949,12 +2901,6 @@
     },
     {
       "file": "cli/src/lib.rs",
-      "en": "eprintln!(\"                        classic: ttgo-tdisplay, cyd, ulanzi-tc001, ai-thinker-cam, esp32dev, none)\");",
-      "zh": "eprintln!(\"                        经典款：ttgo-tdisplay、cyd、ulanzi-tc001、ai-thinker-cam、esp32dev、none)\");",
-      "discovered": true
-    },
-    {
-      "file": "cli/src/lib.rs",
       "en": "eprintln!(\"  --flash-mb N, --psram-mb N   memory sizes (S3 default 8 / 2, C3, C6 and classic 4 / 0, P4 16 / 0, S31 2, mosaico 16 / 16)\");",
       "zh": "eprintln!(\"  --flash-mb N, --psram-mb N   内存大小（S3 默认 8 / 2，C3、C6 和经典款 4 / 0，P4 16 / 0，S31 2，mosaico 16 / 16）\");",
       "discovered": true
@@ -2973,20 +2919,8 @@
     },
     {
       "file": "cli/src/lib.rs",
-      "en": "eprintln!(\"  --imu-motion N        scripted IMU motion: 0 at rest, 1 the 30 s tilt/flip/shake script (amoled18-v2, mosaico)\");",
-      "zh": "eprintln!(\"  --imu-motion N        脚本化 IMU 运动：0 静止，1 为 30 秒倾斜/翻转/摇晃脚本（amoled18-v2、mosaico）\");",
-      "discovered": true
-    },
-    {
-      "file": "cli/src/lib.rs",
       "en": "eprintln!(\"  --wifi ssid=…,psk=…   a virtual access point with DHCP, DNS, NTP and NAT to the host network\");",
       "zh": "eprintln!(\"  --wifi ssid=…,psk=…   虚拟接入点，带 DHCP、DNS、NTP，并 NAT 到宿主机网络\");",
-      "discovered": true
-    },
-    {
-      "file": "cli/src/lib.rs",
-      "en": "eprintln!(\"  --wifi-sta ssid=…,psk=…   a virtual station that joins the guest's own access point (not the P4)\");",
-      "zh": "eprintln!(\"  --wifi-sta ssid=…,psk=…   虚拟站点，加入客户机自己的接入点（不是 P4）\");",
       "discovered": true
     },
     {
@@ -3099,8 +3033,98 @@
     },
     {
       "file": "cli/src/lib.rs",
-      "en": "eprintln!(\"  --hostfwd tcp|udp:H:HP-G:GP  publish a guest TCP or UDP port on the host (repeatable; needs --wifi or --wifi-sta)\");",
-      "zh": "eprintln!(\"  --hostfwd tcp|udp:H:HP-G:GP  在宿主机上发布客户机的 TCP 或 UDP 端口（可重复；需要 --wifi 或 --wifi-sta）\");",
+      "en": "eprintln!(\"                        socket:PATH or tcp:HOST:PORT, a board in another process: docs/socket-board.md)\");",
+      "zh": "                        socket:PATH 或 tcp:HOST:PORT，另一进程中的开发板：docs/socket-board.md）\");",
+      "discovered": true
+    },
+    {
+      "file": "cli/src/lib.rs",
+      "en": "eprintln!(\"  --device SPEC         (S3) with --board custom, wire one device onto the bare module; repeatable.\");",
+      "zh": "  --device SPEC         （S3）配合 --board custom，把单个设备接到裸模块上；可重复。\");",
+      "discovered": true
+    },
+    {
+      "file": "cli/src/lib.rs",
+      "en": "eprintln!(\"                        Each bus takes only its real wiring, the trailing field being the model:\");",
+      "zh": "                        每条总线只写真实接线，末尾字段是型号：\");",
+      "discovered": true
+    },
+    {
+      "file": "cli/src/lib.rs",
+      "en": "eprintln!(\"                        I2C     BUS:ADDR:MODEL   bmp180, bmp280, bmi270, bmm150, ft5x06, aht10, aht20, aht21, lsm6ds3, sh1106, tcs34725\");",
+      "zh": "                        I2C     BUS:ADDR:MODEL   bmp180、bmp280、bmi270、bmm150、ft5x06、aht10、aht20、aht21、lsm6ds3、sh1106、tcs34725\");",
+      "discovered": true
+    },
+    {
+      "file": "cli/src/lib.rs",
+      "en": "eprintln!(\"                                                 (e.g. 0:0x76:bmp280, 0:0x38:aht20, 0:0x3c:sh1106)\");",
+      "zh": "                                                 （例如 0:0x76:bmp280、0:0x38:aht20、0:0x3c:sh1106）\");",
+      "discovered": true
+    },
+    {
+      "file": "cli/src/lib.rs",
+      "en": "eprintln!(\"                        WS2812  PIN:LEDS:ws2812  an addressable strip on an RMT data pin\");",
+      "zh": "                        WS2812  PIN:LEDS:ws2812  接在 RMT 数据引脚上的可寻址灯带\");",
+      "discovered": true
+    },
+    {
+      "file": "cli/src/lib.rs",
+      "en": "eprintln!(\"                        SPI     SCLK:MOSI:CS:DC:st7735|ili9341  a bit-banged DCS panel\");",
+      "zh": "                        SPI     SCLK:MOSI:CS:DC:st7735|ili9341  软件模拟的 DCS 面板\");",
+      "discovered": true
+    },
+    {
+      "file": "cli/src/lib.rs",
+      "en": "eprintln!(\"                        SPI     SCLK:MOSI:CS:RS:nt7534|st7565  a 128x64 monochrome panel\");",
+      "zh": "                        SPI     SCLK:MOSI:CS:RS:nt7534|st7565  一块 128x64 单色面板\");",
+      "discovered": true
+    },
+    {
+      "file": "cli/src/lib.rs",
+      "en": "eprintln!(\"                        QSPI    HOST:WIDTH:HEIGHT:XOFF:co5300  a panel on a GP-SPI host\");",
+      "zh": "                        QSPI    HOST:WIDTH:HEIGHT:XOFF:co5300  接在 GP-SPI 宿主机上的面板\");",
+      "discovered": true
+    },
+    {
+      "file": "cli/src/lib.rs",
+      "en": "eprintln!(\"  --imu-motion N        scripted sensor motion: 0 at rest, 1 the 30 s tilt/flip/shake script\");",
+      "zh": "  --imu-motion N        脚本化传感器运动：0 静止，1 为 30 秒倾斜/翻转/摇晃脚本\");",
+      "discovered": true
+    },
+    {
+      "file": "cli/src/lib.rs",
+      "en": "eprintln!(\"                        (amoled18-v2, mosaico; on --board custom it drives lsm6ds3 and drifts aht20)\");",
+      "zh": "                        （amoled18-v2、mosaico；在 --board custom 下驱动 lsm6ds3，并让 aht20 漂移）\");",
+      "discovered": true
+    },
+    {
+      "file": "cli/src/lib.rs",
+      "en": "eprintln!(\"                        with --wifi too the guest is both, AP+STA)\");",
+      "zh": "                        同时加 --wifi 时，客户机两者兼具，即 AP+STA）\");",
+      "discovered": true
+    },
+    {
+      "file": "cli/src/lib.rs",
+      "en": "eprintln!(\"                        with --wifi-sta, through it to the guest's access point)\");",
+      "zh": "eprintln!(\"                        配合 --wifi-sta，经由它连到客户机的接入点）\");",
+      "discovered": true
+    },
+    {
+      "file": "cli/src/lib.rs",
+      "en": "eprintln!(\"                        --debug AREAS logs subsystems; --no-jit is the oracle when a result looks wrong\");",
+      "zh": "eprintln!(\"                        --debug AREAS 记录各子系统日志；结果可疑时用 --no-jit 作基准输出\");",
+      "discovered": true
+    },
+    {
+      "file": "cli/src/lib.rs",
+      "en": "m.bus.board = esp32s3::board::make_board(&o.board).unwrap_or_else(|| { eprintln!(\"unknown board '{}' (atech14, waveshare-cam, waveshare-lcd4b, waveshare-amoled18-v2, stopwatch, none, custom)\", o.board); std::process::exit(2) });",
+      "zh": "m.bus.board = esp32s3::board::make_board(&o.board).unwrap_or_else(|| { eprintln!(\"未知开发板 '{}'（atech14、waveshare-cam、waveshare-lcd4b、waveshare-amoled18-v2、stopwatch、none、custom）\", o.board); std::process::exit(2) });",
+      "discovered": true
+    },
+    {
+      "file": "cli/src/lib.rs",
+      "en": "esp32::board::make_board(board).unwrap_or_else(|| usage_error(&format!(\"unknown classic ESP32 board '{board}' (none, bare, esp32dev, ttgo-tdisplay, cyd, ai-thinker-cam, ulanzi-tc001, waveshare-ros-driver, socket:PATH, tcp:HOST:PORT)\")))",
+      "zh": "esp32::board::make_board(board).unwrap_or_else(|| usage_error(&format!(\"未知经典 ESP32 开发板 '{board}'（none、bare、esp32dev、ttgo-tdisplay、cyd、ai-thinker-cam、ulanzi-tc001、waveshare-ros-driver、socket:PATH、tcp:HOST:PORT）\")))",
       "discovered": true
     }
   ]
