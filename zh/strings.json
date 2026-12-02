@@ -3034,73 +3034,73 @@
     {
       "file": "cli/src/lib.rs",
       "en": "eprintln!(\"                        socket:PATH or tcp:HOST:PORT, a board in another process: docs/socket-board.md)\");",
-      "zh": "                        socket:PATH 或 tcp:HOST:PORT，另一进程中的开发板：docs/socket-board.md）\");",
+      "zh": "eprintln!(\"                        socket:PATH 或 tcp:HOST:PORT，另一进程中的开发板：docs/socket-board.md）\");",
       "discovered": true
     },
     {
       "file": "cli/src/lib.rs",
       "en": "eprintln!(\"  --device SPEC         (S3) with --board custom, wire one device onto the bare module; repeatable.\");",
-      "zh": "  --device SPEC         （S3）配合 --board custom，把单个设备接到裸模块上；可重复。\");",
+      "zh": "eprintln!(\"  --device SPEC         （S3）配合 --board custom，把单个设备接到裸模块上；可重复。\");",
       "discovered": true
     },
     {
       "file": "cli/src/lib.rs",
       "en": "eprintln!(\"                        Each bus takes only its real wiring, the trailing field being the model:\");",
-      "zh": "                        每条总线只写真实接线，末尾字段是型号：\");",
+      "zh": "eprintln!(\"                        每条总线只写真实接线，末尾字段是型号：\");",
       "discovered": true
     },
     {
       "file": "cli/src/lib.rs",
       "en": "eprintln!(\"                        I2C     BUS:ADDR:MODEL   bmp180, bmp280, bmi270, bmm150, ft5x06, aht10, aht20, aht21, lsm6ds3, sh1106, tcs34725\");",
-      "zh": "                        I2C     BUS:ADDR:MODEL   bmp180、bmp280、bmi270、bmm150、ft5x06、aht10、aht20、aht21、lsm6ds3、sh1106、tcs34725\");",
+      "zh": "eprintln!(\"                        I2C     BUS:ADDR:MODEL   bmp180、bmp280、bmi270、bmm150、ft5x06、aht10、aht20、aht21、lsm6ds3、sh1106、tcs34725\");",
       "discovered": true
     },
     {
       "file": "cli/src/lib.rs",
       "en": "eprintln!(\"                                                 (e.g. 0:0x76:bmp280, 0:0x38:aht20, 0:0x3c:sh1106)\");",
-      "zh": "                                                 （例如 0:0x76:bmp280、0:0x38:aht20、0:0x3c:sh1106）\");",
+      "zh": "eprintln!(\"                                                 （例如 0:0x76:bmp280、0:0x38:aht20、0:0x3c:sh1106）\");",
       "discovered": true
     },
     {
       "file": "cli/src/lib.rs",
       "en": "eprintln!(\"                        WS2812  PIN:LEDS:ws2812  an addressable strip on an RMT data pin\");",
-      "zh": "                        WS2812  PIN:LEDS:ws2812  接在 RMT 数据引脚上的可寻址灯带\");",
+      "zh": "eprintln!(\"                        WS2812  PIN:LEDS:ws2812  接在 RMT 数据引脚上的可寻址灯带\");",
       "discovered": true
     },
     {
       "file": "cli/src/lib.rs",
       "en": "eprintln!(\"                        SPI     SCLK:MOSI:CS:DC:st7735|ili9341  a bit-banged DCS panel\");",
-      "zh": "                        SPI     SCLK:MOSI:CS:DC:st7735|ili9341  软件模拟的 DCS 面板\");",
+      "zh": "eprintln!(\"                        SPI     SCLK:MOSI:CS:DC:st7735|ili9341  软件模拟的 DCS 面板\");",
       "discovered": true
     },
     {
       "file": "cli/src/lib.rs",
       "en": "eprintln!(\"                        SPI     SCLK:MOSI:CS:RS:nt7534|st7565  a 128x64 monochrome panel\");",
-      "zh": "                        SPI     SCLK:MOSI:CS:RS:nt7534|st7565  一块 128x64 单色面板\");",
+      "zh": "eprintln!(\"                        SPI     SCLK:MOSI:CS:RS:nt7534|st7565  一块 128x64 单色面板\");",
       "discovered": true
     },
     {
       "file": "cli/src/lib.rs",
       "en": "eprintln!(\"                        QSPI    HOST:WIDTH:HEIGHT:XOFF:co5300  a panel on a GP-SPI host\");",
-      "zh": "                        QSPI    HOST:WIDTH:HEIGHT:XOFF:co5300  接在 GP-SPI 宿主机上的面板\");",
+      "zh": "eprintln!(\"                        QSPI    HOST:WIDTH:HEIGHT:XOFF:co5300  接在 GP-SPI 宿主机上的面板\");",
       "discovered": true
     },
     {
       "file": "cli/src/lib.rs",
       "en": "eprintln!(\"  --imu-motion N        scripted sensor motion: 0 at rest, 1 the 30 s tilt/flip/shake script\");",
-      "zh": "  --imu-motion N        脚本化传感器运动：0 静止，1 为 30 秒倾斜/翻转/摇晃脚本\");",
+      "zh": "eprintln!(\"  --imu-motion N        脚本化传感器运动：0 静止，1 为 30 秒倾斜/翻转/摇晃脚本\");",
       "discovered": true
     },
     {
       "file": "cli/src/lib.rs",
       "en": "eprintln!(\"                        (amoled18-v2, mosaico; on --board custom it drives lsm6ds3 and drifts aht20)\");",
-      "zh": "                        （amoled18-v2、mosaico；在 --board custom 下驱动 lsm6ds3，并让 aht20 漂移）\");",
+      "zh": "eprintln!(\"                        （amoled18-v2、mosaico；在 --board custom 下驱动 lsm6ds3，并让 aht20 漂移）\");",
       "discovered": true
     },
     {
       "file": "cli/src/lib.rs",
       "en": "eprintln!(\"                        with --wifi too the guest is both, AP+STA)\");",
-      "zh": "                        同时加 --wifi 时，客户机两者兼具，即 AP+STA）\");",
+      "zh": "eprintln!(\"                        同时加 --wifi 时，客户机两者兼具，即 AP+STA）\");",
       "discovered": true
     },
     {
