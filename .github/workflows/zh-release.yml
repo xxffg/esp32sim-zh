@@ -127,6 +127,9 @@ jobs:
           node tools/zh-translate.mjs --dry-run || true
           if [ -n "$DEEPSEEK_API_KEY" ]; then node tools/zh-translate.mjs; else echo "未配置 DEEPSEEK_API_KEY,跳过真实翻译"; fi
 
+      - name: 结构修复(补回被吃掉的代码前缀)
+        run: node tools/zh-structfix.mjs
+
       - name: 统一标点(汉字后的半角标点转全角)
         run: node tools/zh-normalize.mjs
 
