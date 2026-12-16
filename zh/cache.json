@@ -8,10 +8,20 @@
       "model": "deepseek-chat",
       "updatedAt": "2026-11-26T04:38:58.626Z"
     },
+    "05158442f20fb800f0ec1b54fe1f5659049d41e5cc4430bd7695231a41667a85": {
+      "zh": "None => esp32s3::board::make_board(&o.board).unwrap_or_else(|| { eprintln!(\"未知开发板 '{}'（atech14、waveshare-cam、waveshare-lcd4b、waveshare-amoled18-v2、waveshare-amoled175、stopwatch、none、custom、socket:PATH、tcp:HOST:PORT）\", o.board); std::process::exit(2) }),",
+      "model": "deepseek-chat",
+      "updatedAt": "2026-12-16T12:58:29.762Z"
+    },
     "0fae585ed7ce6145ca00b733d44909acc8754241d384b8642ab66cdcc073e114": {
       "zh": "                        WS2812  PIN:LEDS:ws2812  接在 RMT 数据引脚上的可寻址灯带\");",
       "model": "deepseek-chat",
       "updatedAt": "2026-12-02T04:11:16.111Z"
+    },
+    "1181e32a166dfcd5997be32520cc67235b04429a998bbfbc4f0f7a68c267d899": {
+      "zh": "eprintln!(\"  --rtc-epoch S         将开发板的 RTC 设为 S 后启动（Unix 秒，UTC，2000-2099），模拟保留电池的开发板（amoled175）\");",
+      "model": "deepseek-chat",
+      "updatedAt": "2026-12-16T12:58:29.762Z"
     },
     "11cdc124121474c4d065028b84f96aa918a059fd39a30e5769e3adb4bbdc5423": {
       "zh": "eprintln!(\"  --pcap F              把站点的以太网帧（双向）写入 pcap 文件 F（需要 --wifi 或 --wifi-sta）\");",
@@ -38,6 +48,11 @@
       "model": "deepseek-chat",
       "updatedAt": "2026-12-02T04:11:16.111Z"
     },
+    "217778c4c379428c52e5f1e615b7fcd72d977b993f5bb1e26c3e928968d1d735": {
+      "zh": ".unwrap_or_else(|| usage_error(&format!(\"--rtc-epoch：应为 2000 到 2099 之间的 Unix 秒（{RTC_EPOCH_MIN} 到 {RTC_EPOCH_MAX}）\")))),",
+      "model": "deepseek-chat",
+      "updatedAt": "2026-12-16T12:58:29.762Z"
+    },
     "23d0958c802ca23d7249fb1c7d3e9bc72468dc920b215e6a41d5759978b35d6e": {
       "zh": "                        QSPI    HOST:WIDTH:HEIGHT:XOFF:co5300  接在 GP-SPI 宿主机上的面板\");",
       "model": "deepseek-chat",
@@ -47,6 +62,16 @@
       "zh": "eprintln!(\"  --max-seconds S       模拟 S 秒后停止（务必指定：运行会返回）\");",
       "model": "deepseek-chat",
       "updatedAt": "2026-11-26T04:38:58.913Z"
+    },
+    "380de2c74f8ecc6ba2a9b3f436e1cc4491da0d051409c2a7a1f226df06dfbbaf": {
+      "zh": "eprintln!(\"                        (amoled18-v2、amoled175、mosaico；在 --board custom 上驱动 lsm6ds3 和 mpu6500/mpu6886/mpu9250，并让 aht20 漂移)\");",
+      "model": "deepseek-chat",
+      "updatedAt": "2026-12-16T12:58:29.762Z"
+    },
+    "3a14c509136fb426f0bc2ebd59c256f56851e1fd2fd9be38357da209dae82f95": {
+      "zh": "None => esp32c6::board::make_board(name).unwrap_or_else(|| { eprintln!(\"--board {}：none、waveshare-c6-lcd147、xiao-esp32c6，或在 C6 上使用 socket:PATH 或 tcp:HOST:PORT\", name); std::process::exit(2) }),",
+      "model": "deepseek-chat",
+      "updatedAt": "2026-12-16T12:58:29.762Z"
     },
     "3b8baa396a5d1be53ae79c99b96b8802d8b59c13a5f00f3ec97142ee7b72601c": {
       "zh": "                        SPI     SCLK:MOSI:CS:DC:st7735|ili9341  软件模拟的 DCS 面板\");",
@@ -83,6 +108,11 @@
       "model": "deepseek-chat",
       "updatedAt": "2026-11-26T04:38:58.913Z"
     },
+    "68540cf0a2dc19ce463209b2e53d01e2cdc58db05eff7d8dd37b6c5083a482aa": {
+      "zh": "eprintln!(\"                        mpu9250 在 0x0c 处包含 AK8963，由 INT_PIN_CFG.BYPASS_EN 启用\");",
+      "model": "deepseek-chat",
+      "updatedAt": "2026-12-16T12:58:29.762Z"
+    },
     "6ee2ec6fd144b3ef463de8ffdba972b70457c03b87c5a6a201322259c9a94f12": {
       "zh": "如果 !o.inject_ons.is_empty() && o.script.is_some() { usage_error(\"--inject-on 与 --script 同时使用：等待会阻塞脚本；请把它们放进脚本里（waituart0、uart0）\"); }",
       "model": "deepseek-chat",
@@ -107,6 +137,11 @@
       "zh": "                        每条总线只写真实接线，末尾字段是型号：\");",
       "model": "deepseek-chat",
       "updatedAt": "2026-12-02T04:11:16.111Z"
+    },
+    "8df7a93063bd86e577cb114ad130c9025a68cd6be4d965318c8a5e374dc480ba": {
+      "zh": "eprintln!(\"                        SPI     SCLK:MOSI:CS:DC:st7735|ili9341|ili9486|ili9488  位操作 DCS 面板\");",
+      "model": "deepseek-chat",
+      "updatedAt": "2026-12-16T12:58:29.762Z"
     },
     "8ecea757ebe12f6dd7aa91326c66cd667af291817a49b6bf1d8146a50ee2e183": {
       "zh": "                        同时加 --wifi 时，客户机两者兼具，即 AP+STA）\");",
@@ -153,6 +188,11 @@
       "model": "deepseek-chat",
       "updatedAt": "2026-11-26T04:38:58.626Z"
     },
+    "bb4527ebd3acf888a26633d20a383792fe54df8ed5c3e881a583e3fb45835a54": {
+      "zh": "<div class=\"row\" id=\"amoled175buttons\" style=\"display:none;margin-top:8px\"><span class=\"boardbtn\" data-pin=\"0\">BOOT (GPIO 0)</span></div>",
+      "model": "deepseek-chat",
+      "updatedAt": "2026-12-16T12:58:29.762Z"
+    },
     "bf73c60bef3cb86ca1faa8fd951ef9413740f24808b8564a3f2ecb751abd9d16": {
       "zh": "                        SPI     SCLK:MOSI:CS:RS:nt7534|st7565  一块 128x64 单色面板\");",
       "model": "deepseek-chat",
@@ -193,6 +233,11 @@
       "model": "deepseek-chat",
       "updatedAt": "2026-12-02T04:11:15.380Z"
     },
+    "d1e54d7a7cb7f9c6039a78e888754e827732d35c5d19bc6270d930ee06eb55be": {
+      "zh": "eprintln!(\"                        classic、S3、C6：socket:PATH 或 tcp:HOST:PORT，另一进程中的开发板：docs/socket-board.md)\");",
+      "model": "deepseek-chat",
+      "updatedAt": "2026-12-16T12:58:29.762Z"
+    },
     "d71c04ba692cf2fe5d858fa611cc28d1aa31caac766be48580fff35cedd722a3": {
       "zh": "eprintln!(\"  --flash-mb N, --psram-mb N   内存大小（S3 默认 8 / 2，C3、C6 和经典款 4 / 0，P4 16 / 0，S31 2，mosaico 16 / 16）\");",
       "model": "deepseek-chat",
@@ -222,6 +267,11 @@
       "zh": "eprintln!(\"  --timeout DUR         经过 DUR 实际时间后结束运行（5s、500ms），状态码 124\");",
       "model": "deepseek-chat",
       "updatedAt": "2026-11-26T04:38:58.626Z"
+    },
+    "f3bd3468338f0095d47927f021487eac1faa341fa150532b2dac93f422ef5b74": {
+      "zh": "eprintln!(\"  --script-uart-crlf    在脚本的 uart0/uart1 命令后追加 CRLF，而非 LF\");",
+      "model": "deepseek-chat",
+      "updatedAt": "2026-12-16T12:58:29.762Z"
     },
     "ff86f3a7cc5b052e5ebba890cd227b5ab42ee23ce5aea9354d95940ece098919": {
       "zh": "esp32::board::make_board(board).unwrap_or_else(|| usage_error(&format!(\"未知经典 ESP32 开发板 '{board}'（none、bare、esp32dev、ttgo-tdisplay、cyd、ai-thinker-cam、ulanzi-tc001、waveshare-ros-driver、socket:PATH、tcp:HOST:PORT）\")))",

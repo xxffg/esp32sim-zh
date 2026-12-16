@@ -2,7 +2,7 @@
   "meta": {
     "generator": "tools/zh-bootstrap.mjs",
     "upstream": "HEAD",
-    "count": 520,
+    "count": 518,
     "note": "en/zh 为精确文本(多行用 \\n 连接);en 唯一时唯一匹配,occ 表示取第几次出现",
     "discoveredAt": "2026-11-21T14:09:30.397Z"
   },
@@ -291,12 +291,6 @@
     },
     {
       "file": "cli/src/lib.rs",
-      "en": "            if o.ble_full && matches!(command, esp_soc::ble::peer::Command::Discover | esp_soc::ble::peer::Command::Read(_) | esp_soc::ble::peer::Command::Write(..)) { usage_error(&format!(\"script: line {}: command requires HCI --ble\", ln + 1)); }",
-      "zh": "            if o.ble_full && matches!(command, esp_soc::ble::peer::Command::Discover | esp_soc::ble::peer::Command::Read(_) | esp_soc::ble::peer::Command::Write(..)) { usage_error(&format!(\"--script: 第 {} 行：该命令需要 HCI 模式的 --ble。\", ln + 1)); }",
-      "occ": 1
-    },
-    {
-      "file": "cli/src/lib.rs",
       "en": "            if !o.ble && !o.ble_full { usage_error(&format!(\"script: line {}: BLE requires --ble and the application ELF\", ln + 1)); }",
       "zh": "            if !o.ble && !o.ble_full { usage_error(&format!(\"--script: 第 {} 行：BLE 需要 --ble 和应用 ELF。\", ln + 1)); }",
       "occ": 1
@@ -405,20 +399,8 @@
     },
     {
       "file": "cli/src/lib.rs",
-      "en": "        if !matches!(mb, 0 | 4) { usage_error(\"--psram-mb: classic ESP32 supports only 0 or 4 MiB\"); }",
-      "zh": "        if !matches!(mb, 0 | 4) { usage_error(\"--psram-mb: 经典 ESP32 只支持 0 或 4 MiB。\"); }",
-      "occ": 1
-    },
-    {
-      "file": "cli/src/lib.rs",
       "en": "        if on { eprintln!(\"{} is not available on the classic ESP32\", flag); std::process::exit(2); }",
       "zh": "        if on { usage_error(&format!(\"{flag}: 经典 ESP32 上不支持，请去掉它。\")); }",
-      "occ": 1
-    },
-    {
-      "file": "cli/src/lib.rs",
-      "en": "    match esp32c6::board::make_board(name) { Some(b) => m.bus.board = b, None => { eprintln!(\"--board {}: none, waveshare-c6-lcd147 or xiao-esp32c6 on the C6\", name); std::process::exit(2) } }",
-      "zh": "    match esp32c6::board::make_board(name) { Some(b) => m.bus.board = b, None => { eprintln!(\"--board: C6 上没有 {name} 这块板，可选 none、waveshare-c6-lcd147 或 xiao-esp32c6。\"); std::process::exit(2) } }",
       "occ": 1
     },
     {
@@ -489,12 +471,6 @@
     },
     {
       "file": "cli/src/lib.rs",
-      "en": "    if let Some(p) = &o.flash_image { let d = std::fs::read(p).expect(\"flash image\"); refuse(p, esp_soc::load::check_flash_image::<S>(&d)); m.write_flash(0, &d).unwrap(); }",
-      "zh": "    if let Some(p) = &o.flash_image { let d = std::fs::read(p).unwrap_or_else(|e| usage_error(&file_error(\"--flash-image\", p, &e))); refuse(p, esp_soc::load::check_flash_image::<S>(&d)); m.write_flash(0, &d).unwrap(); }",
-      "occ": 1
-    },
-    {
-      "file": "cli/src/lib.rs",
       "en": "    if let Some(p) = &o.bootloader { let d = std::fs::read(p).expect(\"bootloader\"); refuse(p, S::check_image(&d)); m.write_flash(S::BOOTLOADER_OFFSET, &d).unwrap(); }",
       "zh": "    if let Some(p) = &o.bootloader { let d = std::fs::read(p).unwrap_or_else(|e| usage_error(&file_error(\"--bootloader\", p, &e))); refuse(p, S::check_image(&d)); m.write_flash(S::BOOTLOADER_OFFSET, &d).unwrap(); }",
       "occ": 1
@@ -551,12 +527,6 @@
       "file": "cli/src/lib.rs",
       "en": "        if o.ble { let elf = esp_soc::elf::parse(&data).expect(\"BLE ELF symbols\"); if elf.by_name.contains_key(\"esp_bt_controller_init\") { ble_elf = elf; } }",
       "zh": "        if o.ble { let elf = esp_soc::elf::parse(&data).unwrap_or_else(|e| usage_error(&format!(\"--elf: {p} 解析不了，{e}\"))); if elf.by_name.contains_key(\"esp_bt_controller_init\") { ble_elf = elf; } }",
-      "occ": 1
-    },
-    {
-      "file": "cli/src/lib.rs",
-      "en": "    if let Some(p) = &o.script { m.load_script(&std::fs::read_to_string(p).unwrap_or_else(|e| usage_error(&format!(\"script: {e}\")))).unwrap_or_else(|e| usage_error(&format!(\"script: {e}\"))); }",
-      "zh": "    if let Some(p) = &o.script { m.load_script(&std::fs::read_to_string(p).unwrap_or_else(|e| usage_error(&file_error(\"--script\", p, &e)))).unwrap_or_else(|e| usage_error(&format!(\"--script: {p}，{e}\"))); }",
       "occ": 1
     },
     {
@@ -641,12 +611,6 @@
       "file": "cli/tests/ble.rs",
       "en": "    assert!(String::from_utf8_lossy(&result.stderr).contains(\"requires --ble full\"));",
       "zh": "    assert!(String::from_utf8_lossy(&result.stderr).contains(\"需要 --ble full\"));",
-      "occ": 1
-    },
-    {
-      "file": "cli/tests/ble.rs",
-      "en": "    assert!(stderr.contains(\"line 1: command requires HCI --ble\"), \"{stderr}\");",
-      "zh": "    assert!(stderr.contains(\"第 1 行：该命令需要 HCI 模式的 --ble\"), \"{stderr}\");",
       "occ": 1
     },
     {
@@ -2175,12 +2139,6 @@
     },
     {
       "file": "web/run.html",
-      "en": "    else if (m.t === 'stat') { $('#stat').textContent = `t = ${m.time.toFixed(2)} s · ${(m.insns/1e6).toFixed(1)} M insns · ${m.frames} frames` + (m.speed == null ? '' : m.speed < 0.95 ? ` · ⚠ ${Math.floor(m.speed * 100)}% of real time` : ' · real time') + (m.resyncs ? ` · ${m.resyncs} resync` : '') + (m.cam ? ` · ${m.cam} camera frames` : ''); $('#stat').style.color = m.speed != null && m.speed < 0.95 ? '#f66' : ''; }",
-      "zh": "    else if (m.t === 'stat') { $('#stat').textContent = `t = ${m.time.toFixed(2)} s · ${(m.insns/1e6).toFixed(1)} M 条指令 · ${m.frames} 帧` + (m.speed == null ? '' : m.speed < 0.95 ? ` · ⚠ 实时的 ${Math.floor(m.speed * 100)}%` : ' · 实时') + (m.resyncs ? ` · ${m.resyncs} 次重同步` : '') + (m.cam ? ` · ${m.cam} 帧摄像头` : ''); $('#stat').style.color = m.speed != null && m.speed < 0.95 ? '#f66' : ''; }",
-      "occ": 1
-    },
-    {
-      "file": "web/run.html",
       "en": "document.querySelectorAll('.tabs button').forEach(b => b.onclick = () => { document.querySelectorAll('.tabs button').forEach(x => x.classList.remove('on')); b.classList.add('on'); view = b.dataset.src; $('#send').textContent = keySrc() === 'uart0' ? 'send to UART0' : 'send to USB‑CDC'; showTerm(view === 'term'); render(); });",
       "zh": "document.querySelectorAll('.tabs button').forEach(b => b.onclick = () => { document.querySelectorAll('.tabs button').forEach(x => x.classList.remove('on')); b.classList.add('on'); view = b.dataset.src; $('#send').textContent = keySrc() === 'uart0' ? '发送到 UART0' : '发送到 USB‑CDC'; showTerm(view === 'term'); render(); });",
       "occ": 1
@@ -3033,12 +2991,6 @@
     },
     {
       "file": "cli/src/lib.rs",
-      "en": "eprintln!(\"                        socket:PATH or tcp:HOST:PORT, a board in another process: docs/socket-board.md)\");",
-      "zh": "eprintln!(\"                        socket:PATH 或 tcp:HOST:PORT，另一进程中的开发板：docs/socket-board.md）\");",
-      "discovered": true
-    },
-    {
-      "file": "cli/src/lib.rs",
       "en": "eprintln!(\"  --device SPEC         (S3) with --board custom, wire one device onto the bare module; repeatable.\");",
       "zh": "eprintln!(\"  --device SPEC         （S3）配合 --board custom，把单个设备接到裸模块上；可重复。\");",
       "discovered": true
@@ -3051,12 +3003,6 @@
     },
     {
       "file": "cli/src/lib.rs",
-      "en": "eprintln!(\"                        I2C     BUS:ADDR:MODEL   bmp180, bmp280, bmi270, bmm150, ft5x06, aht10, aht20, aht21, lsm6ds3, sh1106, tcs34725\");",
-      "zh": "eprintln!(\"                        I2C     BUS:ADDR:MODEL   bmp180、bmp280、bmi270、bmm150、ft5x06、aht10、aht20、aht21、lsm6ds3、sh1106、tcs34725\");",
-      "discovered": true
-    },
-    {
-      "file": "cli/src/lib.rs",
       "en": "eprintln!(\"                                                 (e.g. 0:0x76:bmp280, 0:0x38:aht20, 0:0x3c:sh1106)\");",
       "zh": "eprintln!(\"                                                 （例如 0:0x76:bmp280、0:0x38:aht20、0:0x3c:sh1106）\");",
       "discovered": true
@@ -3065,12 +3011,6 @@
       "file": "cli/src/lib.rs",
       "en": "eprintln!(\"                        WS2812  PIN:LEDS:ws2812  an addressable strip on an RMT data pin\");",
       "zh": "eprintln!(\"                        WS2812  PIN:LEDS:ws2812  接在 RMT 数据引脚上的可寻址灯带\");",
-      "discovered": true
-    },
-    {
-      "file": "cli/src/lib.rs",
-      "en": "eprintln!(\"                        SPI     SCLK:MOSI:CS:DC:st7735|ili9341  a bit-banged DCS panel\");",
-      "zh": "eprintln!(\"                        SPI     SCLK:MOSI:CS:DC:st7735|ili9341  软件模拟的 DCS 面板\");",
       "discovered": true
     },
     {
@@ -3093,12 +3033,6 @@
     },
     {
       "file": "cli/src/lib.rs",
-      "en": "eprintln!(\"                        (amoled18-v2, mosaico; on --board custom it drives lsm6ds3 and drifts aht20)\");",
-      "zh": "eprintln!(\"                        （amoled18-v2、mosaico；在 --board custom 下驱动 lsm6ds3，并让 aht20 漂移）\");",
-      "discovered": true
-    },
-    {
-      "file": "cli/src/lib.rs",
       "en": "eprintln!(\"                        with --wifi too the guest is both, AP+STA)\");",
       "zh": "eprintln!(\"                        同时加 --wifi 时，客户机两者兼具，即 AP+STA）\");",
       "discovered": true
@@ -3117,14 +3051,68 @@
     },
     {
       "file": "cli/src/lib.rs",
-      "en": "m.bus.board = esp32s3::board::make_board(&o.board).unwrap_or_else(|| { eprintln!(\"unknown board '{}' (atech14, waveshare-cam, waveshare-lcd4b, waveshare-amoled18-v2, stopwatch, none, custom)\", o.board); std::process::exit(2) });",
-      "zh": "m.bus.board = esp32s3::board::make_board(&o.board).unwrap_or_else(|| { eprintln!(\"未知开发板 '{}'（atech14、waveshare-cam、waveshare-lcd4b、waveshare-amoled18-v2、stopwatch、none、custom）\", o.board); std::process::exit(2) });",
+      "en": "esp32::board::make_board(board).unwrap_or_else(|| usage_error(&format!(\"unknown classic ESP32 board '{board}' (none, bare, esp32dev, ttgo-tdisplay, cyd, ai-thinker-cam, ulanzi-tc001, waveshare-ros-driver, socket:PATH, tcp:HOST:PORT)\")))",
+      "zh": "esp32::board::make_board(board).unwrap_or_else(|| usage_error(&format!(\"未知经典 ESP32 开发板 '{board}'（none、bare、esp32dev、ttgo-tdisplay、cyd、ai-thinker-cam、ulanzi-tc001、waveshare-ros-driver、socket:PATH、tcp:HOST:PORT）\")))",
+      "discovered": true
+    },
+    {
+      "file": "web/run.html",
+      "en": "<div class=\"row\" id=\"amoled175buttons\" style=\"display:none;margin-top:8px\"><span class=\"boardbtn\" data-pin=\"0\">BOOT (GPIO 0)</span></div>",
+      "zh": "<div class=\"row\" id=\"amoled175buttons\" style=\"display:none;margin-top:8px\"><span class=\"boardbtn\" data-pin=\"0\">BOOT (GPIO 0)</span></div>",
       "discovered": true
     },
     {
       "file": "cli/src/lib.rs",
-      "en": "esp32::board::make_board(board).unwrap_or_else(|| usage_error(&format!(\"unknown classic ESP32 board '{board}' (none, bare, esp32dev, ttgo-tdisplay, cyd, ai-thinker-cam, ulanzi-tc001, waveshare-ros-driver, socket:PATH, tcp:HOST:PORT)\")))",
-      "zh": "esp32::board::make_board(board).unwrap_or_else(|| usage_error(&format!(\"未知经典 ESP32 开发板 '{board}'（none、bare、esp32dev、ttgo-tdisplay、cyd、ai-thinker-cam、ulanzi-tc001、waveshare-ros-driver、socket:PATH、tcp:HOST:PORT）\")))",
+      "en": "eprintln!(\"                        classic, S3, C6: socket:PATH or tcp:HOST:PORT, a board in another process: docs/socket-board.md)\");",
+      "zh": "eprintln!(\"                        classic、S3、C6：socket:PATH 或 tcp:HOST:PORT，另一进程中的开发板：docs/socket-board.md)\");",
+      "discovered": true
+    },
+    {
+      "file": "cli/src/lib.rs",
+      "en": "eprintln!(\"                        mpu9250 includes an AK8963 at 0x0c, enabled by INT_PIN_CFG.BYPASS_EN\");",
+      "zh": "eprintln!(\"                        mpu9250 在 0x0c 处包含 AK8963，由 INT_PIN_CFG.BYPASS_EN 启用\");",
+      "discovered": true
+    },
+    {
+      "file": "cli/src/lib.rs",
+      "en": "eprintln!(\"                        SPI     SCLK:MOSI:CS:DC:st7735|ili9341|ili9486|ili9488  a bit-banged DCS panel\");",
+      "zh": "eprintln!(\"                        SPI     SCLK:MOSI:CS:DC:st7735|ili9341|ili9486|ili9488  位操作 DCS 面板\");",
+      "discovered": true
+    },
+    {
+      "file": "cli/src/lib.rs",
+      "en": "eprintln!(\"                        (amoled18-v2, amoled175, mosaico; on --board custom it drives lsm6ds3 and mpu6500/mpu6886/mpu9250 and drifts aht20)\");",
+      "zh": "eprintln!(\"                        (amoled18-v2、amoled175、mosaico；在 --board custom 上驱动 lsm6ds3 和 mpu6500/mpu6886/mpu9250，并让 aht20 漂移）\");",
+      "discovered": true
+    },
+    {
+      "file": "cli/src/lib.rs",
+      "en": "eprintln!(\"  --rtc-epoch S         start the board's RTC set to S (Unix seconds, UTC, 2000-2099), as a board that kept its battery (amoled175)\");",
+      "zh": "eprintln!(\"  --rtc-epoch S         将开发板的 RTC 设为 S 后启动（Unix 秒，UTC，2000-2099），模拟保留电池的开发板（amoled175）\");",
+      "discovered": true
+    },
+    {
+      "file": "cli/src/lib.rs",
+      "en": "eprintln!(\"  --script-uart-crlf    append CRLF instead of LF to script uart0/uart1 commands\");",
+      "zh": "eprintln!(\"  --script-uart-crlf    在脚本的 uart0/uart1 命令后追加 CRLF，而非 LF\");",
+      "discovered": true
+    },
+    {
+      "file": "cli/src/lib.rs",
+      "en": ".unwrap_or_else(|| usage_error(&format!(\"--rtc-epoch: expected Unix seconds in 2000 through 2099 ({RTC_EPOCH_MIN} to {RTC_EPOCH_MAX})\")))),",
+      "zh": ".unwrap_or_else(|| usage_error(&format!(\"--rtc-epoch：应为 2000 到 2099 之间的 Unix 秒（{RTC_EPOCH_MIN} 到 {RTC_EPOCH_MAX}）\")))),",
+      "discovered": true
+    },
+    {
+      "file": "cli/src/lib.rs",
+      "en": "None => esp32s3::board::make_board(&o.board).unwrap_or_else(|| { eprintln!(\"unknown board '{}' (atech14, waveshare-cam, waveshare-lcd4b, waveshare-amoled18-v2, waveshare-amoled175, stopwatch, none, custom, socket:PATH, tcp:HOST:PORT)\", o.board); std::process::exit(2) }),",
+      "zh": "None => esp32s3::board::make_board(&o.board).unwrap_or_else(|| { eprintln!(\"未知开发板 '{}'（atech14、waveshare-cam、waveshare-lcd4b、waveshare-amoled18-v2、waveshare-amoled175、stopwatch、none、custom、socket:PATH、tcp:HOST:PORT）\", o.board); std::process::exit(2) }),",
+      "discovered": true
+    },
+    {
+      "file": "cli/src/lib.rs",
+      "en": "None => esp32c6::board::make_board(name).unwrap_or_else(|| { eprintln!(\"--board {}: none, waveshare-c6-lcd147, xiao-esp32c6, socket:PATH or tcp:HOST:PORT on the C6\", name); std::process::exit(2) }),",
+      "zh": "None => esp32c6::board::make_board(name).unwrap_or_else(|| { eprintln!(\"--board {}：none、waveshare-c6-lcd147、xiao-esp32c6，或在 C6 上使用 socket:PATH 或 tcp:HOST:PORT\", name); std::process::exit(2) }),",
       "discovered": true
     }
   ]
