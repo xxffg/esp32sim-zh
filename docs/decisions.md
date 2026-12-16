@@ -53,6 +53,25 @@ Things that cost real time to find out, recorded so they do not have to be found
   regression WAV was re-baselined: same sample stream, five more samples over five seconds.
 - **WebSocket sends must not block the emulator thread** — a frozen browser tab stalled
   emulation until sends moved to per-client writer threads with bounded queues.
+- **Flash is state, not only an input.** A run that loads an image and keeps nothing loses everything
+  the guest stored — NVS (its own settings, WiFi credentials), `otadata`, calibration, filesystems — so
+  a "configure once, then test" flow could not exist: the second run always booted a factory-fresh chip.
+  `--flash-file` loads the array when the file holds an image and writes it back at exit; `--flash-out`
+  is the one-shot dump. Reading the model needed `SocBus::read_flash`/`flash_len`, because `write_flash`
+  alone can only put images in, never see what the guest programmed.
+- **An image file is exactly the flash size, padded with `0xFF`.** That is what an unwritten cell reads
+  as; padding with `0x00` would make the tail look like programmed data (NVS page state, partition
+  entries), so a short file must never be zero-filled, and a file longer than the array is refused rather
+  than truncated.
+- **A flash file is written by rename, not in place.** A run that is killed mid-write would otherwise
+  leave a half image that the next run boots from; the sequence is temporary file in the same directory →
+  `sync_all` → `rename`. The rename is what makes the new image appear atomically.
+- **A signal handler sets a flag; the run loop has to poll it.** `SIGINT`/`SIGTERM` on a run that
+  owns a flash file must end at an instruction boundary, not inside a device update, so the handler stores
+  an `AtomicBool` and puts the default disposition back, so that a second signal kills (both are
+  async-signal-safe; declare `signal(2)` directly — the workspace has no dependencies), and the run is split
+  into ~16 M-instruction chunks in which the flag is read. A run without `--flash-file` keeps a single
+  `Machine::run` call, so instruction counts and goldens are unchanged.
 
 ## Boards and firmware
 - **Atech's own Pocket Synth build drives the ST7735 over hardware SPI2 and reads the encoder
@@ -386,7 +405,7 @@ opted into so ordinary trap analysis need not pay their fragmentation cost.
 ## BLE controller substitution
 
 BLE currently substitutes the guest controller API behind opt-in `--ble`. The
-S3/C3 VHCI adapters and the C6 native NimBLE adapter exchange H4 packets with
+S3/C3 VHCI adapters and the C6's native NimBLE and VHCI (Bluedroid) adapters exchange H4 packets with
 `esp_soc::ble::HciController`. The boxed controller has reset and cycle-based
 advance/deadline methods. A separate peer owns scripts, ATT and the Battery
 Service and exchanges packets over `ble::Link`; a replacement controller must
@@ -398,5 +417,5 @@ baseband model here. Substitution exercises the unchanged host stack and Arduino
 sketches now, with guest tasks and allocators retaining their calling conventions.
 It does not claim RF or connection-event timing, pairing, encryption sessions or
 controller register fidelity. A fuller HCI controller can replace this one; a
-future baseband model can remove the substitution. C6's native mbuf/NPL ABI is
-restricted to IDF 5.5.x at enable time. The disabled path installs no hooks.
+future baseband model can remove the substitution. C6's native mbuf/NPL ABI and
+its VHCI adapter are restricted to IDF 5.5.x at enable time. The disabled path installs no hooks.

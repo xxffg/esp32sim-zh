@@ -31,7 +31,12 @@ impl Soc for C6 {
         c.pc = entry;
         c.x[2] = 0x4087_E000;                 // a stack the bootloader would have left us
     }
-    fn irqs(bus: &SocBus, out: &mut [Option<u32>]) { out[0] = bus.periph.intc.lines.pending(); }
+    /// In deep sleep the HP domain is off: no line reaches the core.
+    fn irqs(bus: &SocBus, out: &mut [Option<u32>]) { out[0] = if bus.periph.lpsys.deep_sleep { None } else { bus.periph.intc.lines.pending() }; }
+    /// The core stays parked in deep sleep until the LP timer's wake resets it.
+    fn peripheral_event(bus: &SocBus, cores: &mut [Cpu]) {
+        if bus.periph.lpsys.deep_sleep { for core in cores { core.waiting = true; core.irq = None; } }
+    }
 }
 
 impl esp_soc::SocBus for SocBus {
@@ -41,6 +46,8 @@ impl esp_soc::SocBus for SocBus {
     fn ble_command(&mut self, command: &str) -> Result<(), String> { self.ble.command(command, self.cycles) }
     fn ble_keep_log(&mut self) { self.ble.lines.keep(); }
     fn ble_log_take(&mut self) -> Option<String> { self.ble.lines.take() }
+    fn ble_att_claim(&mut self) { self.ble.session.claim_att() }
+    fn ble_att_deliver(&mut self, deliver: &mut dyn FnMut(&esp_soc::ble::peer::AttEvent) -> bool) { self.ble.session.deliver_att(deliver) }
     fn ble_nearby(&mut self, list: Vec<esp_soc::ble::peer::Nearby>) -> Result<(), String> { self.ble.set_nearby(list, self.cycles) }
     fn set_net_tap(&mut self, tap: esp_soc::netcap::NetTap) -> Result<(), String> {
         self.periph.wifi_mac.link.set_tap(tap);
@@ -85,6 +92,11 @@ impl esp_soc::SocBus for SocBus {
     fn misc(&mut self) -> &mut Misc { &mut self.periph.misc }
     fn load_bytes(&mut self, addr: u32, data: &[u8]) -> Result<(), String> { SocBus::load_bytes(self, addr, data) }
     fn write_flash(&mut self, offset: usize, data: &[u8]) -> Result<(), String> { SocBus::write_flash(self, offset, data) }
+    fn read_flash(&self, offset: usize, len: usize) -> Option<&[u8]> {
+        self.flash.get(offset..).and_then(|tail| tail.get(..len))
+    }
+    fn flash_len(&self) -> usize { self.flash.len() }
+    fn flash_patch(&self) -> Option<(usize, &[u8])> { self.ble.original_flash.as_ref().map(|(off, bytes)| (*off, bytes.as_slice())) }
     /// Copy the RAM segments and map the flash-resident ones through the MMU, as the 2nd-stage
     /// bootloader would. One flat window for code and data makes this straightforward here;
     /// the system registers the bootloader would have set up are not preset, so this is a
@@ -123,7 +135,7 @@ impl esp_soc::SocBus for SocBus {
     /// Digital peripherals re-created; SRAM, the LP domain and the efuses kept.
     fn reboot(&mut self, mac: [u8; 6]) -> u32 {
         esp_soc::ble::restore_patched_flash(&mut self.ble.original_flash, &mut self.flash);
-        self.ble.reset();
+        self.ble.reset(self.cycles);
         let cause = self.periph.lpsys.reset_cause;
         let mut old = std::mem::replace(&mut self.periph, periph::Peripherals::new(mac));
         let p = &mut self.periph;
@@ -134,11 +146,16 @@ impl esp_soc::SocBus for SocBus {
         p.adc.analog.set_stream_clock_offset(self.cycles); // the new peripheral clock starts at zero
         p.misc.log_unknown = old.misc.log_unknown;
         p.usb.connected = old.usb.connected;
+        p.usb.rx_dropped = old.usb.rx_dropped;
         // The LP domain is not reset by a CPU or system reset: the STORE registers, the RTC
         // timer and the watchdog keep running, and the ROM reads the cause from LP_CLKRST.
         p.lpsys = old.lpsys;
         p.lpsys.sw_reset = false;
         p.lpsys.reset_cause = cause;
+        p.lpsys.deep_sleep = false;
+        // The PMU is in the LP domain too, but modelled as plain registers that a reset re-creates:
+        // only the wake cause, which `esp_sleep_get_wakeup_cause` reads from STATUS0 (0x140), is carried.
+        if cause == esp_periph::RST_DEEPSLEEP { let wake = std::mem::take(&mut p.lpsys.wake_cause); p.write32(0x600b_0140, wake); }
         p.assist_debug.saved_pc = old.misc.cur_pc;   // where the core was when the reset took effect
         // The flash chip is on the board, not in the chip: its JEDEC capacity survives a reset.
         p.spi0.0.jedec = old.spi0.0.jedec;
@@ -236,6 +253,7 @@ impl esp_soc::SocBus for SocBus {
         let b = self.board.report(); if !b.is_empty() { r.push(b); }
         let wifi = self.periph.wifi_mac.link.report();
         if !wifi.is_empty() { r.push(wifi); }
+        r.extend(self.periph.usb.report());
         r.join("\n")
     }
 }

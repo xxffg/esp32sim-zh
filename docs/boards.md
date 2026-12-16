@@ -117,6 +117,14 @@ use 468, 466 and 6: CASET 6..473, RASET 0..465. The framebuffer stride is 468,
 not the round glass's 466-pixel diameter. RAMWR starts at the window origin;
 RAMWRC and split pixel transfers continue the same row-major RGB565 stream.
 
+A command header is `02|32 00 command 00`: the instruction, then a 24-bit address
+with the command in its middle byte. Parameters and pixels follow in the header's
+transfer (Arduino_GFX) or in later transfers without one (esp_lcd, and the
+2048-byte transfers Arduino_GFX continues a pixel run with). The model is not told
+where a chip-select starts, so that shape is all that separates a header from what
+follows it. A pixel transfer that begins with exactly those four bytes is still read
+as a header: `0x0200` then `0x0100`, two dark greens, is a software reset.
+
 The model retains STE (`0x44`, two-byte big-endian row), TE on (`0x35`) and TE off
 (`0x34`). A board can opt into `with_scan(Co5300Scan { lines, period, pulse_width,
 pin })` and delegate its `advance_to`, `next_deadline`, `take_edges` and
@@ -133,8 +141,28 @@ is followed by a falling edge `pulse_width` cycles later. Changing STE during a
 high pulse preserves that falling deadline; crossings while already high do not
 extend the pulse. TE off immediately drives a high signal low and cancels future
 edges. Reset clears RAM and command state, disables TE and retains the board's
-geometry, scan parameters and absolute phase. Sleep, display power, analog rails,
-porches and progressive scanout are not modeled.
+geometry, scan parameters and absolute phase.
+
+The model keeps sleep (`0x10`/`0x11`), display on/off (`0x28`/`0x29`) and the
+brightness value (`0x51`, 0 to 255), from commands on the user page (`0xFE` with a
+high nibble of 0). After a reset (`0x01`, the reset pin, a board's power gate) the
+panel is asleep, the display is off and brightness is 0, as CO5300 Datasheet V0.01
+(Chipone, 24 Jul 2023) gives them: SLPIN §7.5.11, DISPOFF §7.5.19, WRDISBV §7.5.38 and
+the page register `0xFE` §7.5.61. While the display is off or the panel asleep,
+`display()` is black, and so are `--tft-png` and the page: DISPOFF inserts a blank
+page and Sleep In stops panel scanning. Frame memory keeps the last picture written
+and takes writes in any state; `--gram-png` (on `waveshare-amoled175`) shows it.
+Brightness is reported, not drawn. The page gets a new picture only when the firmware
+draws, as for the other panels, so after `0x28` or `0x10` alone it keeps the last one
+until the next drawing. `mosaico`, `waveshare-amoled175` and a `custom` board's
+`co5300` print the state; `waveshare-amoled18-v2` and `stopwatch` keep it and do not
+print it. Not modeled: brightness control enable and dimming (`0x53`), high brightness
+mode (`0x63`, `0x66`), sunlight enhancement (`0x58`), inversion, all pixels off/on,
+idle and partial modes, deep standby (`0x4F`: the panel reads as asleep and keeps
+taking commands, where the chip needs a reset pulse), every read, the 120 ms settling
+times, analog rails, porches and progressive scanout. Window, memory-write and tear
+commands are decoded on any page. The header limit above holds here too: a pixel
+transfer that begins `02 00 28 00` turns the display off.
 
 The directed tests choose 500 lines, a 15,000-cycle period and a 120-cycle pulse.
 Treating a test cycle as one microsecond, alternating STE 0 and 320 gives gaps of
@@ -146,6 +174,84 @@ parameters, not a hardware calibration or evidence of tear-free rendering.
 Waveshare does not opt into this scan. Its existing GPIO13 oscillator remains
 unchanged, including its optional measured 16,773 us period / 578 us high variant;
 STE and TE commands do not change that legacy waveform.
+
+## `waveshare-amoled175` — Waveshare ESP32-S3-Touch-AMOLED-1.75
+
+Selected with `--board waveshare-amoled175` (alias `amoled175`). It needs `--flash-mb 16 --psram-mb 8`.
+The wiring is Waveshare's `examples/arduino/libraries/Mylibrary/pin_config.h`
+([waveshareteam/ESP32-S3-Touch-AMOLED-1.75](https://github.com/waveshareteam/ESP32-S3-Touch-AMOLED-1.75)
+at `54816190`).
+
+| Device | Bus | Model |
+| --- | --- | --- |
+| CO5300 466×466 round panel | SPI2 QSPI: SIO0-SIO3 4/5/6/7, SCLK 38, CS 12; reset GPIO 39, active low | `Co5300::new(466, 466, 6)`: CASET 6..471, RASET 0..465, RGB565 frame memory; reset low clears it. The pins are not decoded: every SPI2 transfer goes to the panel |
+| CST9217 touch at 0x5A | I2C0: SCL 14, SDA 15; interrupt GPIO 11, active low; reset GPIO 40, active low | `Cst92xx` (`0x9217`): identity words and the report at `0xD000` (SensorLib's `TouchDrvCST92xx` and `esp_lcd_touch_cst9220`); two contacts, each with its number. On the first report after the last contact lifts, one release record is sent with event 0 (`count = 1`), then `count = 0` |
+| QMI8658 at 0x6B | I2C0 | Soft reset and the CTRL9 command handshake (every command is done at once and does nothing else). Mode 0 (default) provides initialization registers. Mode 1 (`--imu-motion 1` or `imu_motion: 1` in a web manifest) adds accelerometer and gyro samples from the shared 30 s handling script |
+| PCF85063A at 0x51 | I2C0 | `Pcf85063`: seconds to years in BCD with the oscillator-stop flag, 12- or 24-hour, counted in emulated time; Control_1 with STOP and the software reset, Control_2, Offset and RAM_byte. It powers on at 2000-01-01 00:00:00 with the flag set, the firmware sets it, and it keeps its time through a chip reset. The alarm and timer registers keep what is written |
+| TCA9554 at 0x20 | I2C0 | disconnected register-RAM initialization stub; the PWR key on EXIO4 is not modelled |
+| AXP2101 at 0x34, ES8311 at 0x18, ES7210 at 0x40 | I2C0 | initialization-compatible register stubs with their chip IDs, not behavioral models |
+| BOOT button | GPIO 0, active low | released-high input; script name `boot`; a button on the page |
+| microSD socket | SDMMC with one data line: CLK 2, CMD 1, D0 3 | `--sd` or `--sd-rw`: a card behind the S3's SD/MMC host ([peripherals.md](peripherals.md)). The pins are not checked: the card answers on the slot whose clock the firmware routes to a pin |
+
+The display, `--tft-png` (466×466) and `--gram-png` (932×932, the same memory at 2×) show the
+panel's own RAM orientation, as Arduino_GFX draws it at rotation 0. A firmware that mounts the
+panel turned can be viewed with the page's `?rotate=90`.
+
+The touch sensor is half a turn from the panel. Waveshare's LVGL sketches undo that with
+`setMaxCoordinates(466, 466)` and `setMirrorXY(true, true)` (`06_LVGL_Widgets.ino`), and its ESP-IDF
+BSP with `mirror_x = 1, mirror_y = 1`. A touch at panel (x, y), from a script's `touch x y 1` or a
+click on the page, is reported as raw (465 − x, 465 − y). (SensorLib's mirror computes 466 − raw, so
+those sketches see the touch one pixel right and down of where it was made.)
+
+Limits:
+- Two contacts: a script's `touch x y 1 1` is the second (the fourth field is the contact, 0 when
+  absent), and on the page a second finger, or Alt held on a mouse press, which adds the contact
+  opposite the pointer through the panel centre. While any contact is down, a report holds only
+  the contacts that are down, the lower number first, each with its own number: when contact 0
+  lifts, contact 1 is alone in the first record and is still contact 1. When the last contact
+  lifts, one release record with event 0 (`count = 1`) is sent, then `count = 0`. That partial-lift
+  and release layout was not compared with a board: Hynitron's reference driver (`cst92xx_report`
+  in `hyn_cst92xx.c`) turns every record into down (event 6) or up, which suggests real hardware
+  may keep a lifted contact's record with an up event (causing SensorLib's `getPoint` to return 0
+  points for that report instead of reporting the surviving contact alone). Gestures and the
+  cover-screen bit are not modelled.
+- TP_INT is low while a contact is down. It falls once per press, and again (high for one CPU
+  cycle) whenever the report changes: a second contact, a move, one of two lifting. The real
+  controller pulses the line for each report it makes, so a held, still contact that it would
+  keep reporting gives an edge-driven firmware one report here.
+- The lift of the last contact is a report of its own: TP_INT goes high for a cycle and low again
+  for 1 ms. A contact that lifts before the firmware read its press is kept, so its press and then
+  its lift are both still to be read: 1 ms after the lift's report TP_INT falls again (high for a
+  cycle), and every 1 ms after that until the lift has been read, also when no firmware ever reads
+  the controller.
+- Mode commands other than `0xD11E` (probe) and `0xD105` / `0xD109` (sleep / wake) are accepted
+  and ignored. The check code's lower half, the project ID (`0x6854`), the firmware version and
+  its checksum are synthetic; the boot loader at 0x1A is absent.
+- The PCF85063A counts emulated time, never the host's clock, so a run reads the same time every
+  time. Every run starts as a board without a battery does: 2000-01-01 00:00:00 with the
+  oscillator-stop flag set, until the firmware sets the clock. `--rtc-epoch S` starts it as a board that kept its battery
+  does: set to S (Unix seconds, UTC, 2000 through 2099) with the flag clear, the first increment
+  a second in. The alarm, the
+  countdown timer, the minute and half minute interrupts, INT, CLKOUT, the offset correction and
+  the external clock test mode are not modelled: their registers keep what is written, and AF
+  and TF stay 0. A written time that is not BCD or not a date is refused, and a written weekday
+  of 7 is 0, where the data sheet leaves the result open; the PCF8523 does the same. After 2099 the calendar starts over at 2000. Waveshare's
+  `03_LVGL_PCF85063_simpleTime` (SensorLib's `SensorPCF85063`) sets the clock and reads it once a
+  second ([the example](../examples/waveshare-amoled175/README.md#clock)).
+- Sleep, display on/off and the brightness value are on the report's second line
+  (`[amoled175] display_on=true sleeping=false brightness=128`), as
+  [the shared panel](#reusing-the-co5300-panel) keeps them. The display and `--tft-png` are black
+  while the display is off or the panel asleep, and are not dimmed; `--gram-png` shows frame
+  memory whatever the state. The tear signal and the display rail are not modelled.
+  Battery, PWR key and audio are behind the stubs above.
+- The microSD card is `--sd`'s, as on every S3 board: commands and data take no bus time, and
+  a card reached over SPI (CS on GPIO 41) is not modelled. Waveshare's `07_LVGL_SD_Test`
+  (`SD_MMC` with one data line on these pins) mounts a card image and lists its root directory
+  ([the example](../examples/waveshare-amoled175/README.md#microsd)).
+- The `-G` variant's LC76G GNSS module (I2C 0x50/0x54, reset on EXIO7) is not modelled.
+- Nothing here was compared with a board. The directed tests are `esp32s3 --test waveshare_amoled175`.
+
+`examples/waveshare-amoled175/` runs four unmodified Waveshare sketches on it.
 
 ## `stopwatch` — M5Stack StopWatch (ESP32-S3)
 
@@ -201,7 +307,7 @@ Wiring from esp-mosaico-bsp (`esp_mosaico.h`, revision `841f6245`); details in `
 | Device | Bus | Model |
 | --- | --- | --- |
 | CO5300 480×480 AMOLED | GP-SPI2 in QSPI mode (CLK 42, CS 50, D0-D3 36/51/35/9), RST 44, supply GPIO 60 low, TE 43 | `Co5300`; TE: 60 Hz with a 1 ms pulse |
-| CST9220 touch | I2C0 (SDA 56, SCL 3) at 0x5A, INT 6 | touch reports, INT low while touched |
+| CST9220 touch | I2C0 (SDA 56, SCL 3) at 0x5A, INT 6 | `Cst92xx` (`0x9220`): touch reports, INT low while touched and for 1 ms after the lift (the release report). A tap that lifts before its press was read is kept: the pulse repeats until the release has been read |
 | BMI270 IMU | I2C0 at 0x69 | `--imu-motion` drives it |
 | two BMM150 | I2C0 at 0x11, 0x12 | the Bosch register map, trims and compensation; an Earth-like field (20, 0, -40) µT at rest, turned with the board by `--imu-motion 1` (the sensor's axes taken as the screen's) |
 | BQ27220 fuel gauge | I2C0 at 0x55 | synthetic battery |
@@ -368,37 +474,68 @@ confused with Waveshare's General Driver for Robots (WAVE ROVER, UGV01), a diffe
 Not a board of its own: `--board custom --device SPEC` (repeatable) starts from the SoC with no
 preset peripherals and attaches exactly the devices named. Every spec is `BUS:ADDR:MODEL` for I2C
 (bus 0 or 1, address 0x08 to 0x77, decimal or `0x` hex), `PIN:LEDS:ws2812`,
-`SCLK:MOSI:CS:DC:st7735` or `ili9341`, `SCLK:MOSI:CS:RS:nt7534`, or
+`SCLK:MOSI:CS:DC:st7735`, `ili9341`, `ili9486` or `ili9488`, `SCLK:MOSI:CS:RS:nt7534`, or
 `HOST:WIDTH:HEIGHT:XOFF:co5300` for a QSPI panel.
 
 Models, and where they answer:
 
 | Model | Bus | Notes |
 | --- | --- | --- |
+| `tmp102` | I2C 0x48–0x4B | temperature, thresholds and configuration |
+| `max30205` | I2C 0x40–0x5F | temperature, thresholds and configuration |
+| `adxl345` | I2C 0x53 or 0x1d | accelerometer; follows `--imu-motion` |
+| `ina226` | I2C 0x40 to 0x4f | current and power monitor |
+| `amg8833` | I2C 0x68 or 0x69 | 8 × 8 thermal array |
+| `max30100` | I2C 0x57 | pulse oximeter and heart-rate sensor |
 | `bmp180` | I2C 0x77 | pressure and temperature |
+| `ms5611`, `ms5837` | I2C 0x77/0x76 (MS5611), 0x76 (MS5837) | pressure and temperature |
 | `bmp280` | I2C 0x76 or 0x77 | pressure and temperature, integer compensation path |
+| `bmp388`, `bmp390` | I2C 0x76 or 0x77 | pressure and temperature, floating-point compensation |
+| `bmi160` | I2C 0x68 or 0x69 | IMU; follows `--imu-motion` |
+| `bma400` | I2C 0x14 or 0x15 | 12-bit accelerometer; follows `--imu-motion` |
 | `bmi270` | I2C 0x68 or 0x69 | IMU; follows `--imu-motion` |
 | `bmm150` | I2C 0x10 to 0x13 | magnetometer; follows `--imu-motion` |
-| `aht10` | I2C 0x38 or 0x39 | temperature and humidity; E1 initialises, six-byte frame without a CRC |
+| `qmc5883l`, `qmc5883p` | I2C 0x0d, 0x2c | magnetometers; follow `--imu-motion` |
+| `lis2mdl` | I2C 0x1e | magnetometer; follows `--imu-motion` |
+| `lsm303dlhc-accel`, `lsm303dlhc-mag` | I2C 0x19, 0x1E | two dies of the LSM303DLHC; specify each separately; follow `--imu-motion` |
+| `aht10` | I2C 0x38 or 0x39 | temperature and humidity; E1 initialises, six-byte frame without a CRC; 0x39 is a breakout's ADR pin pulled high (the manual gives only 0x38) |
 | `aht20` | I2C 0x38 | temperature and humidity, CRC-checked frame |
 | `aht21` | I2C 0x38 | the AHT20's protocol and frame |
+| `cardkb2` | I2C 0x5F | keyboard FIFO; host input wiring is not yet exposed by the CLI |
 | `tcs34725` | I2C 0x29 | RGBC counts, integration time and gain |
+| `serlcd` | I2C 0x72 by default; guest can change address | OpenLCD 16×2 text and RGB backlight; rows and RGB in the CLI report and accessible through `ConfigurableBoard::serlcd` |
+| `pn532` | I2C 0x24 | NFC reader with a default MIFARE Classic tag, UID DE AD BE EF; the simulator accepts any configured address, although hardware uses 0x24 (UM0701-02 Rev. 02 §6.2.4) |
+| `rda5807m` | I2C 0x10 and 0x11 | FM tuner; deterministic stations at 88.0, 94.7 and 101.1 MHz |
+| `drv2605l` | I2C 0x5A by default; any configured address in the simulator (hardware uses fixed 0x5A, TI SLOS854D §8.5.3.1) | haptic driver register interface and timed GO |
+| `pcf8523` | I2C 0x68 | RTC; starts at 2000-01-01 with oscillator-stop flag set, advances in emulated time; firmware can set the clock |
+| `vl6180x` | I2C 0x29 by default; any configured address, and the guest can move it through I2C_SLAVE__DEVICE_ADDRESS (0x212) | single-shot proximity and ambient light |
+| `max30102` | I2C 0x57 | red/IR optical FIFO, sample rate and LED amplitude; SparkFun's default three-LED setup assumes a MAX30105, so select two LEDs for MAX30102 |
+| `pcf8574`, `pcf8574a` | I2C 0x20–0x27, 0x38–0x3f respectively | quasi-bidirectional GPIO, defaults high |
+| `mcp23008`, `mcp23017` | I2C 0x20–0x27 | 8/16 GPIO, BANK and SEQOP register modes; interrupt outputs not modelled |
+| `htu21d`, `sht21`, `si7021` | I2C 0x40 | temperature and humidity, CRC-checked frame |
 | `lsm6ds3` | I2C 0x6A or 0x6B | IMU with a die temperature; follows `--imu-motion` |
+| `mpu6500`, `mpu6886`, `mpu9250` | I2C 0x68 or 0x69 | Accelerometer, gyro and die temperature; follows `--imu-motion`. MPU-6886 resets asleep with PWR_MGMT_1 = 0x41 and CONFIG = 0x80 (DS-000193 rev 1.1 §7). MPU-9250 also attaches an AK8963 at 0x0c, reachable with INT_PIN_CFG.BYPASS_EN; its auxiliary master and FIFO are not modelled. Bypass-based compass access works with SparkFun, hideakitai and asukiaaa; bolderflight and InvenSense DMP use the unmodelled auxiliary master. FIFO-based calibration in the SparkFun and hideakitai MPU-9250 libraries fails: the count stays zero, causing integer division by zero or NaN biases. |
+| `lis3dh`, `lis2dw12` | I2C 0x18 or 0x19 | Three-axis accelerometers; follow `--imu-motion` |
 | `ft5x06` | I2C 0x38 to 0x3E | touch panel points |
 | `sh1106` | I2C 0x3C or 0x3D | 128×64 monochrome OLED; the glass shows GDDRAM columns 2..129 |
 | `ws2812` | any output pin | addressable strip on an RMT channel |
 | `st7735` / `ili9341` | three output pins + D/C | 160×80 / 240×320 panel |
+| `ili9486` / `ili9488` | three output pins + D/C | 320×480 panel; SPI uses three-byte RGB666 even if COLMOD 0x55 is requested (ILI9486_SPEC_V001 §7.7.2; ILI9488_IDT_V100_20121128 §4.7.2.2); SPI-to-16-bit front ends are not modelled |
 | `nt7534` | three output pins + RS | 128×64 monochrome LCD; the glass shows GDDRAM columns 1..128 |
-| `co5300` | GP-SPI host | QSPI panel with its geometry |
+| `co5300` | GP-SPI host | QSPI panel with its geometry; the report prints sleep, display on/off and brightness |
 
 Two rules the CLI enforces, because the board has one slot for each: no two devices may share a
-(bus, address), and no second panel of a kind (a second `st7735`, `ili9341`, `nt7534`, `sh1106` or
+(bus, address), and no second panel of a kind (a second `st7735`, `ili9341`, `ili9486`, `ili9488`, `nt7534`, `sh1106` or
 `co5300`) — a duplicate used to replace the first silently.
 
-**The panels are bit-banged only.** `st7735`, `ili9341` and `nt7534` are driven by software
-toggling SCLK/MOSI/CS (and D/C or RS) through the GPIO matrix, so a firmware using hardware SPI
-(`esp_lcd`, TFT_eSPI, SPI2 DMA) does not reach them: there is no SPI host behind those pins in this
-model. The same reason puts a strip on an RMT channel and a `co5300` on a GP-SPI host.
+**Software or hardware SPI, on the same wires.** `st7735`, `ili9341`, `ili9486`, `ili9488` and `nt7534` take their
+SCLK/MOSI/CS wires toggled by software, or a GP-SPI host routed onto them through the GPIO matrix or
+IO_MUX (Adafruit's two-pin hardware-SPI constructors, for one): a transaction
+reaches the panel when the host's clock and data land on its SCLK and MOSI and its CS is asserted,
+whether the controller drives CS or the sketch does with a GPIO. D/C (RS) is always a GPIO; the bus
+delivers its edges before each transaction. Nothing is read back on MISO.
+`examples/custom-ili9341-spi` draws on an `ili9341` over SPI2. A strip still needs an RMT channel and
+a `co5300` a GP-SPI host in quad mode.
 
 `--imu-motion 1` works on a bare board: the board stores the guest clock, and the sensor model
 samples the shared script at `cycle / CPU_HZ`, so a run is deterministic and a driver polling at any

@@ -50,7 +50,8 @@ pub trait Soc: 'static {
     const ROM_ELF: &'static str;
     const CPU_HZ: u64;
     const CORES: usize;
-    /// How far time jumps when every core sleeps (at most; deadlines and limits cut it).
+    /// How far time jumps when every core sleeps (at most, unless the bus's `idle_skip_limit` allows
+    /// more; deadlines and limits cut it).
     const IDLE_CHUNK: u64;
     /// Whether a run boots from the mask ROM and shows UART0 unless told otherwise; the others
     /// default to `--boot app` and both consoles.
@@ -125,6 +126,12 @@ pub trait SocBus: Bus {
     fn ble_keep_log(&mut self) {}
     /// The oldest kept `[ble]` line, without the prefix.
     fn ble_log_take(&mut self) -> Option<String> { None }
+    /// Make the caller the host of the virtual peer's raw ATT events (`ble::peer::Session::claim_att`),
+    /// before its first `att`: they wait for it instead of appearing as `[ble] att-rx` lines.
+    fn ble_att_claim(&mut self) {}
+    /// Hand the raw ATT events to their host in order while `deliver` accepts them
+    /// (`ble::peer::Session::deliver_att`); one it refuses waits, and the guest's credits with it.
+    fn ble_att_deliver(&mut self, _deliver: &mut dyn FnMut(&crate::ble::peer::AttEvent) -> bool) {}
     /// The Bluetooth devices around the station (`--ble-nearby`) the virtual controller's scans report.
     fn ble_nearby(&mut self, _list: Vec<crate::ble::peer::Nearby>) -> Result<(), String> { Err("BLE is not enabled".into()) }
     /// Put a virtual access point (`--wifi`) and the network behind it, with `nat` to the host if
@@ -166,6 +173,11 @@ pub trait SocBus: Bus {
     fn cpu_cycles_for_bus(&self, cycles: u64) -> u64 { cycles }
     /// CPU cycles from the current device horizon to the next transition that may wake a core.
     fn next_deadline(&self) -> Option<u64> { None }
+    /// How many CPU cycles a machine whose cores all sleep may skip in one step, when that is more
+    /// than `Soc::IDLE_CHUNK`: nonzero only while `next_deadline` bounds every timed change of the
+    /// bus, and no further than it can see. 0 (the default, for a bus nobody has audited) keeps
+    /// the chunk.
+    fn idle_skip_limit(&self) -> u64 { 0 }
     fn irq_dirty(&mut self) -> &mut bool;
     /// Arm or disarm device-register deferral for a multi-quantum run (EX133); clears the flag.
     /// Whether `set_defer` is honoured; without it a multi-quantum run is never attempted.
@@ -184,6 +196,15 @@ pub trait SocBus: Bus {
     fn misc(&mut self) -> &mut Misc;
     fn load_bytes(&mut self, addr: u32, data: &[u8]) -> Result<(), String>;
     fn write_flash(&mut self, offset: usize, data: &[u8]) -> Result<(), String>;
+    /// `len` bytes of flash from `offset`, or `None` when that range is not inside the array.
+    /// Reads what the guest's erases and programs left there, not the image the run started with.
+    fn read_flash(&self, offset: usize, len: usize) -> Option<&[u8]>;
+    /// The flash array's size in bytes (the `--flash-mb` capacity).
+    fn flash_len(&self) -> usize;
+    /// Bytes the emulator itself wrote over the guest's flash, as the guest had them: (offset,
+    /// original). `--ble` puts its VHCI trampoline over the controller init in a flash-mapped app;
+    /// a saved image ([`crate::flash::guest_image`]) puts the guest's bytes back.
+    fn flash_patch(&self) -> Option<(usize, &[u8])> { None }
     /// Map and copy the app image at flash `app_off` as the bootloader would; returns the entry point.
     fn boot_app(&mut self, app_off: usize) -> Result<u32, String>;
     /// Where each core was when a chip reset took effect, just before `reboot` (a chip that records
@@ -221,6 +242,8 @@ pub trait SocBus: Bus {
     fn has_touch_pad(&self, _pin: u8) -> bool { false }
     /// Deliver host touch at the bus's current time horizon.
     fn touch_input(&mut self, x: u16, y: u16, down: bool) { self.board().touch(x, y, down); }
+    /// Deliver one of several host contacts (`BoardModel::touch_contact`); contact 0 is `touch_input`.
+    fn touch_contact_input(&mut self, id: u8, x: u16, y: u16, down: bool) { if id == 0 { self.touch_input(x, y, down); } }
     fn gpio_input(&self) -> u64;
     /// GPIO latch, enable and IO_MUX pulls. None for an unavailable pin or unsupported chip.
     /// Pulls describe the programmed bits; they do not change the input level.
@@ -243,8 +266,15 @@ pub trait SocBus: Bus {
     /// Attach the pin-routed source bank on first use and synchronize its clock to the bus.
     /// Call before each push or slot edit. None when the chip has no I2S receiver.
     fn attach_pcm_sources(&mut self) -> Option<&mut esp_periph::i2s::PcmSources> { None }
-    /// Captured audio so far (left channel) and its sample rate.
+    /// Captured audio (left channel) and its sample rate: all of it after `keep_audio`, otherwise
+    /// the most recent samples (`esp_periph::i2s::PCM_TAIL` or more).
     fn audio(&self) -> (&[i16], u32);
+    /// Samples the stream `audio` shows has produced in all, the dropped ones included.
+    /// The default is what `audio` holds, right for a chip that keeps all of it; a chip whose
+    /// capture drops its oldest samples counts the dropped ones too.
+    fn audio_frames(&self) -> u64 { self.audio().0.len() as u64 }
+    /// Keep every captured sample from now on (`--wav`).
+    fn keep_audio(&mut self) {}
     fn camera_frames(&self) -> u64 { 0 }
     /// Peripheral source numbers routed to CPU interrupt `line` of `core` (for the end-of-run report).
     fn irq_sources_of(&self, core: usize, line: u32) -> Vec<usize>;

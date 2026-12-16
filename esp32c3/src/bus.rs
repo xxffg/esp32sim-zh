@@ -250,6 +250,7 @@ impl SocBus {
             if self.periph.spi2.dma_tx_pending.is_some() { self.spi2_dma_step(); }
             self.deliver_spi2_transfer();
         }
+        if a == 0x600c_0048 && v & (1 << 8) != 0 { self.rtc_memory_crc(); }             // SYSTEM_RTC_FASTMEM_CONFIG.CRC_START
         // Interrupt delivery has latency on silicon (the interrupt matrix and the CPU's interrupt controller). The mask ROM's
         // uart_buff_switch enables UART0's interrupt and stores which UART its handler serves in the next instruction; taking
         // the interrupt between the two runs the handler for the previous UART (USB) and faults. So an INT_ENA write lets the
@@ -258,6 +259,26 @@ impl SocBus {
             Some(i) => { if self.ena_latency.on_write(old_ena, self.periph.uart[i].int_ena) { self.irq_dirty = true; } else { self.uart_busy = true; } }
             None => self.irq_dirty = true,
         }
+    }
+
+    /// The RTC FAST memory CRC that `rtc_deep_sleep_start` runs right before SLEEP_EN, and the ROM
+    /// checks before it runs a deep-sleep wake stub. IDF v5.5.5 soc/esp32c3/register/soc/
+    /// system_reg.h:734-760: SYSTEM_RTC_FASTMEM_CONFIG (0x48) holds CRC_START (bit 8), the word
+    /// address (bits 19:9), LEN (bits 30:20, LEN + 1 words) and CRC_FINISH (bit 31);
+    /// SYSTEM_RTC_FASTMEM_CRC (0x4c) the result. It completes at once. As on the classic chip
+    /// (`ClassicRtc::memory_crc`), the hardware's CRC parameters are undocumented: CRC-32/ISO-HDLC is
+    /// a deterministic approximation, so a stub runs when the ROM checks it with the same engine.
+    #[cold]
+    #[inline(never)]
+    fn rtc_memory_crc(&mut self) {
+        let ram = &mut self.periph.system.ram;
+        let conf = ram.read(0x48);
+        let start = ((conf >> 9) & 0x7ff) as usize * 4;
+        let len = (((conf >> 20) & 0x7ff) as usize + 1) * 4;
+        // The 11-bit word address wraps within the 8 KiB memory: an unverified model choice.
+        let data: Vec<u8> = (0..len).map(|i| self.rtc_slow[(start + i) % self.rtc_slow.len()]).collect();
+        ram.write(0x4c, esp_soc::wifi::fcs(&data));
+        ram.write(0x48, conf | (1 << 31));
     }
 
     /// Supply a GP-SPI2 MOSI data phase from the GDMA out channel bound to it, through the shared
@@ -331,7 +352,28 @@ impl SocBus {
             self.board.spi_transfer(2, &transfer.tx, transfer.rx_len)
         };
         self.periph.spi2.finish_transfer(transfer, &rx);
+        if let Some(data) = self.periph.spi2.dma_rx.take() { self.spi2_dma_rx(&data); }
         self.irq_dirty = true;
+    }
+
+    /// MISO of a GP-SPI2 transfer with DMA_CONF.DMA_RX_ENA (bit 27) into the GDMA IN channel of
+    /// trigger 0 (soc/esp32c3 gdma_channel.h:11 in IDF v5.5.5, :19 in v4.4.8), ended with SUC_EOF:
+    /// a master's inlink EOF is its transfer's end, whether SPI_RX_EOF_EN counts the bytes or waits
+    /// for TRANS_DONE (spi_reg.h:601-615, the same lines in v5.5.5 and v4.4.8). Without a running
+    /// IN channel the bytes are dropped. A MISO phase longer than the chain fills the chain and
+    /// raises IN_DSCR_EMPTY, plus the shared scatter's IN_DSCR_ERR (see the S3's `gpspi_dma_rx`).
+    #[cold]
+    #[inline(never)]
+    fn spi2_dma_rx(&mut self, data: &[u8]) {
+        let Some(ch) = self.periph.gdma.gdma.in_channel_for(0) else {
+            if self.periph.spi2.log { eprintln!("[spi2] {} MISO bytes by DMA, but no GDMA IN channel on trigger 0 runs", data.len()); }
+            return;
+        };
+        let mut channel = self.periph.gdma.gdma.inp[ch];
+        let mut irq_changed = false;
+        let _ = channel.receive(self, data, Some(data.len() as u32), false, Self::is_periph, &mut irq_changed);
+        self.irq_dirty |= irq_changed;
+        self.periph.gdma.gdma.inp[ch] = channel;
     }
 
     #[inline(never)]

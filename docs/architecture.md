@@ -194,8 +194,13 @@ trap timing and next pc. The model may refuse any event it cannot price.
 
 Without a cost model, `Machine::run` interleaves the cores in quanta of 256 instructions in the browser (wasm32) build and 64 natively ([EX047](experiments.md#ex047)); on the S3, `esp32sim_set_quantum` selects 64–4096 in multiples of 64. A core sitting in `waiti`
 with nothing pending costs nothing. When both cores are idle, each advance is at most
-512 cycles and is shortened to the earliest enabled-core wakeup, bus deadline, script event,
-cycle limit or remaining instruction allowance. The S3 bus deadline also bounds idle steps to
+`IDLE_CHUNK` cycles (512 on the S3 and classic ESP32, 64 on the others) and is shortened to the
+earliest enabled-core wakeup, bus deadline, script event, cycle limit or remaining instruction
+allowance. A bus may lift the chunk while its deadline covers every device that keeps time
+(`SocBus::idle_skip_limit`): the classic ESP32 does, unless I2S DMA, MCPWM, the Wi-Fi MAC with
+an access point, station, network or relay attached, the RTC watchdog or deep sleep runs, and
+nothing watches the rounds in between (observers, real-time pacing, the web UI, so never in the
+browser build); time then goes to the deadline in one step ([EX274](experiments.md#ex274)). The S3 bus deadline also bounds idle steps to
 its pending device-time flush. On the S3, device models see time lazily: cycles accumulate in the bus and are delivered in one
 batch when a timer alarm is due, when a peripheral register is accessed (so registers always
 read exact time), or after 256 cycles at most. The classic ESP32, C3, C6 and P4 deliver device
@@ -263,7 +268,9 @@ esp_wifi + libpp/libnet80211        unmodified blob, drives the MAC registers
   each chip's `wifi_air_step()` in its `bus.rs` writes it into the RX ring with the chip's
   descriptor and header layout, then raises the MAC's RX interrupt. Management frames are delivered ahead of beacons so a
   response never waits behind a beacon the ring may drop.
-- **Encryption**: the four-way handshake is real (PMK, PTK, MIC, AES-key-wrapped GTK), but data
+- **Encryption**: the four-way handshake is real (PMK, PTK, MIC, AES-key-wrapped GTK; a message 2
+  whose MIC does not verify is dropped, message 1 sent again every second, and a station still
+  waiting after the fourth deauthenticated), but data
   frames carry plaintext *framed* as CCMP — protected bit, 8-byte CCMP header with the right key
   id, 8 bytes of MIC space — which is exactly what firmware sees when silicon encrypts in place.
 - **Off the subnet**: `Nat` terminates each guest flow and hands its host side to a

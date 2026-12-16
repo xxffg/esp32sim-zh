@@ -86,6 +86,8 @@ impl esp_soc::SocBus for SocBus {
     fn ble_command(&mut self, command: &str) -> Result<(), String> { self.ble.command(command, self.cycles, periph::CPU_HZ) }
     fn ble_keep_log(&mut self) { self.ble.lines.keep(); }
     fn ble_log_take(&mut self) -> Option<String> { self.ble.lines.take() }
+    fn ble_att_claim(&mut self) { self.ble.session.claim_att() }
+    fn ble_att_deliver(&mut self, deliver: &mut dyn FnMut(&esp_soc::ble::peer::AttEvent) -> bool) { self.ble.session.deliver_att(deliver) }
     fn ble_nearby(&mut self, list: Vec<esp_soc::ble::peer::Nearby>) -> Result<(), String> { self.ble.set_nearby(list, self.cycles, periph::CPU_HZ) }
     fn set_net_tap(&mut self, tap: esp_soc::netcap::NetTap) -> Result<(), String> {
         self.periph.wifi.link.set_tap(tap);
@@ -119,6 +121,9 @@ impl esp_soc::SocBus for SocBus {
         cycles.saturating_mul(2).saturating_sub(self.clock_half).div_ceil(self.periph.cpu_scale_half())
     }
     fn next_deadline(&self) -> Option<u64> {
+        // A held UART interrupt is released by re-derivations: an idle core advances one cycle per round meanwhile.
+        // Tested first, so the common case pays one compare and no extra `chain` (the idle loop asks every round).
+        if self.ena_hold != 0 { return Some(1); }
         let timer = match self.periph.cycles_until_timer() {
             u32::MAX => None,
             n => Some(self.cpu_cycles_for_bus(u64::from(n)).max(1)),
@@ -128,10 +133,26 @@ impl esp_soc::SocBus for SocBus {
         if !self.pins_active { return timer; }
         timer.into_iter().chain(self.board.next_deadline().map(|n| self.cpu_cycles_for_bus(n.saturating_sub(self.cycles)).max(1))).min()
     }
+    /// EX274. `next_deadline` covers the timer groups, LEDC, RMT, queued UART input, a held UART
+    /// interrupt and the board (whose contract is to report every autonomous transition); the
+    /// devices it does not cover, and the deep-sleep timer wake, keep the chunk while they run.
+    /// `cycles_until_timer` saturates at `u32::MAX` bus cycles and reads that as no timer, so the
+    /// skip stays below it.
+    fn idle_skip_limit(&self) -> u64 {
+        if self.deep_sleep || self.periph.untimed_activity() { return 0; }
+        self.cpu_cycles_for_bus(u64::from(u32::MAX >> 1))
+    }
     fn irq_dirty(&mut self) -> &mut bool {
         &mut self.irq_dirty
     }
     fn refresh_irq(&mut self) -> bool {
+        // A newly enabled UART interrupt (`ENA_HOLD`): keep the lines dirty, so the next step ends (after one
+        // instruction in the interpreter, at the next load, store or block end in the native JIT) and re-derives them,
+        // until the held bits are released.
+        if self.ena_hold != 0 {
+            self.ena_hold -= 1;
+            if self.ena_hold == 0 { for u in &mut self.periph.uart { u.release(); } } else { self.irq_dirty = true; }
+        }
         true
     }
     fn misc(&mut self) -> &mut Misc {
@@ -143,6 +164,11 @@ impl esp_soc::SocBus for SocBus {
     fn write_flash(&mut self, offset: usize, data: &[u8]) -> Result<(), String> {
         SocBus::write_flash(self, offset, data)
     }
+    fn read_flash(&self, offset: usize, len: usize) -> Option<&[u8]> {
+        self.flash.get(offset..).and_then(|tail| tail.get(..len))
+    }
+    fn flash_len(&self) -> usize { self.flash.len() }
+    fn flash_patch(&self) -> Option<(usize, &[u8])> { self.ble.original_flash.as_ref().map(|(off, bytes)| (*off, bytes.as_slice())) }
     fn boot_app(&mut self, _app_off: usize) -> Result<u32, String> {
         Err("boot from ROM on the classic ESP32".into())
     }
@@ -150,7 +176,7 @@ impl esp_soc::SocBus for SocBus {
         self.deep_sleep = false;
         self.reset_psram();
         self.ble.restore_flash(&mut self.flash);
-        self.ble.reset();
+        self.ble.reset(self.cycles, periph::CPU_HZ);
         let cause = self.periph.rtc.0.reset_cause;
         let mut old = std::mem::replace(&mut self.periph, Peripherals::new(mac));
         for port in 0..2 { self.periph.i2s[port].inner.keep_rx_input(&mut old.i2s[port].inner); }
@@ -163,8 +189,17 @@ impl esp_soc::SocBus for SocBus {
         self.periph.wifi.log = old.wifi.log;
         self.periph.misc.log_unknown = old.misc.log_unknown;
         self.periph.gpio.gpio.strap = old.gpio.gpio.strap;
-        self.periph.rtc.0.ram = old.rtc.0.ram;
-        self.periph.rtc.0.slow_ticks = old.rtc.0.slow_ticks;
+        // RTCWDT_RTC_RESET (16; IDF v5.5.5 esp_rom/esp32/include/esp32/rom/rtc.h:90, v4.4.8
+        // esp_rom/include/esp32/rom/rtc.h:100) is a system reset (ESP32 TRM v5.9 7.1.1, table 7.1-1):
+        // RTC_CNTL, its STORE registers and the slow-clock counter come back as at power-on. Two D0WDQ6
+        // v1.0 boards read the same block before the bootloader after cause 16 as after power-on, bar
+        // RESET_STATE and the ROM's STORE5 (EX276). RTC memory is not in this block and is kept.
+        if cause != esp_periph::RST_RTCWDT_RTC {
+            self.periph.rtc.0.ram = old.rtc.0.ram;
+            self.periph.rtc.0.slow_ticks = old.rtc.0.slow_ticks;
+        } else {
+            self.periph.adc.touch_timer = false; // mirrors STATE0.TOUCH_SLP_TIMER_EN, now reset
+        }
         self.periph.rtc.0.ram.write(0x38, cause | cause << 6);
         // ESP-IDF v5.5.4 esp32/rtc_cntl_reg.h:1615: WDTCONFIG0, not S3's +0x98.
         self.periph.rtc.0.ram.write(0x8c, 0);

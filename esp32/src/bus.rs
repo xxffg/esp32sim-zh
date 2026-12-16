@@ -72,7 +72,23 @@ pub struct SocBus {
     pub(crate) deep_sleep: bool,
     // One allocation shared by CPU translation and the command adapter (no flat CPU window).
     pub(crate) psram: Vec<u8>,
+    /// Line re-derivations left before newly enabled UART interrupt bits reach the core (see `periph_write`).
+    pub(crate) ena_hold: u8,
 }
+
+/// Re-derivations of the interrupt lines (`refresh_irq`) a newly enabled UART interrupt waits for. The first is the
+/// boundary of the writing step itself. While the hold lasts the lines stay dirty, so the interpreter re-derives them
+/// after every instruction and the native JIT at the next load, store or block end; a scheduling-round boundary inside
+/// the hold uses up two or three re-derivations without an instruction. (Device ticks, which the other chips'
+/// `EnaLatency` counts, come only at the end of a round, up to a whole quantum later.) On two ESP32-D0WDQ6 v1.0 boards
+/// the interrupt arrives 8 or 9 instructions after the INT_ENA store at 40 and 80 MHz, 12 to 15 at 160 and 240 MHz
+/// (docs/evidence/classic-uart-int-ena-latency). On the same probe nine re-derivations give 8 or 9 in most runs at
+/// every clock, fewer where a round boundary falls inside the hold: down to 6 with `run`, 2 with `run_until_cycle`,
+/// which bounds rounds by `next_deadline`. The count is shared by the three UARTs (an enable on one restarts it, and
+/// the release frees every held bit) and by the two cores: while it lasts a busy core 1 also re-derives after every
+/// instruction, so if core 0's enabling store ends its quantum, core 1 can use up the hold and core 0 takes the
+/// interrupt at its next instruction, as without the hold. The download ROM holds core 1 in reset.
+pub const ENA_HOLD: u8 = 9;
 
 impl SocBus {
     pub fn new(flash_size: usize, mac: [u8; 6]) -> Self {
@@ -98,6 +114,7 @@ impl SocBus {
             clock_half: 0,
             pins_active: false,
             ble: Default::default(),
+            ena_hold: 0,
             deep_sleep: false,
             psram: Vec::new(),
         }
@@ -302,6 +319,11 @@ impl SocBus {
             self.board.invalidate_camera_frame_start();
         }
         if (0x3ff4_8800..=0x3ff4_88ff).contains(&a) { self.periph.adc.now_cycles = self.cycles; }
+        // UART_INT_ENA_REG(i) = REG_UART_BASE(i) + 0xC, bases 0x3ff4_0000, 0x3ff5_0000, 0x3ff6_e000: IDF v5.5.5
+        // components/soc/esp32/register/soc/uart_reg.h:12,285 and reg_base.h:13,29,58; the same in v4.4.7
+        // components/soc/esp32/include/soc/uart_reg.h:20,293 and soc.h:38,54,83.
+        let ena_port = if a & 0xfff == 0xc { [0x3ff4_000c, 0x3ff5_000c, 0x3ff6_e00c].iter().position(|&r| a == r) } else { None };
+        let old_ena = ena_port.map_or(0, |i| self.periph.uart[i].int_ena);
         self.periph.write32(a, v);
         // IDF v5.5.4 esp32/rtc_cntl_reg.h:2017-2039. Only a CRC START write
         // touches RTC memory; no new state or work in reads, ticks or instruction execution.
@@ -341,6 +363,16 @@ impl SocBus {
         if self.periph.i2s[0].camera.as_ref().is_some_and(|c| c.qualified())
             && self.camera_routed_frame().is_none() {
             self.periph.i2s[0].abort_camera_dma();
+        }
+        // Interrupt delivery has latency on silicon. The mask ROM's uart_buff_switch (0x400093c0 in esp32_rev300_rom.elf)
+        // enables a UART's RXFIFO_FULL interrupt and stores which UART its handler serves in the very next instruction;
+        // an interrupt taken in between runs uart_rx_intr_handler for the other UART, which pops and discards the
+        // received bytes one by one. Newly enabled bits stay off the CPU line for `ENA_HOLD` re-derivations; a mask
+        // takes effect at once. Not much longer either: the ROM's RcvMsg polls the receive ring some 30 instructions
+        // later, and bytes the handler copies after that are dropped when the ROM switches to the other UART.
+        if let Some(i) = ena_port {
+            let new = self.periph.uart[i].int_ena & !old_ena;
+            if new != 0 { self.periph.uart[i].hold(new); self.ena_hold = ENA_HOLD; }
         }
         self.irq_dirty = true;
     }
@@ -672,8 +704,10 @@ mod tests {
         let mut b = SocBus::new(0, [0; 6]);
         assert_eq!(b.tick(1), 1, "initial presentation");
         b.irq_dirty = false;
+        // GPIO_IN at reset: the input-enabled pads at their pulls (GPIO 2, 4 and 12 pulled down)
+        // and the floating ones high.
         for _ in 0..100 {
-            assert_eq!(b.read32(0x3ff4_403c), Ok(0));
+            assert_eq!(b.read32(0x3ff4_403c), Ok(0x08ff_efeb));
             assert_eq!(b.tick(64), 0, "idle/polling must not present IRQs");
             assert!(!b.irq_dirty);
         }
@@ -685,6 +719,50 @@ mod tests {
         b.irq_dirty = false;
         esp_soc::SocBus::gpio_set_input(&mut b, 4, true);
         assert!(b.irq_dirty);
+    }
+
+    /// The mask ROM's uart_buff_switch enables RXFIFO_FULL one instruction before it stores which UART its handler
+    /// serves: a newly enabled UART interrupt reaches the CPU line at the `ENA_HOLD`th re-derivation after the write,
+    /// on the APB and the AHB address alike. INT_ST shows it at once; the lines stay dirty meanwhile, so every step ends
+    /// early and an idle core advances one cycle per round.
+    #[test]
+    fn uart_int_ena_is_presented_after_a_few_rederivations() {
+        for (port, ena) in [(0, 0x3ff4_000c), (0, 0x6000_000c), (1, 0x3ff5_000c), (2, 0x3ff6_e00c)] {
+            let base = ena - 0xc;
+            let mut b = SocBus::new(0, [0; 6]);
+            b.write32(base + 0x24, 1).unwrap();                     // CONF1 rxfifo_full_thrhd = 1
+            esp_soc::SocBus::uart_input(&mut b, port, b"x");
+            b.write32(ena, 1).unwrap();
+            assert_eq!(b.read32(base + 0x8).unwrap() & 1, 1, "{ena:#x}: INT_ST shows RXFIFO_FULL at once");
+            for n in 1..ENA_HOLD {
+                assert!(b.irq_dirty, "{ena:#x}: dirty before re-derivation {n}");
+                b.irq_dirty = false;
+                assert!(esp_soc::SocBus::refresh_irq(&mut b));
+                assert_eq!(b.periph.uart[port].irq_sources(), 0, "{ena:#x}: held at re-derivation {n}");
+                assert_eq!(esp_soc::SocBus::next_deadline(&b), Some(1), "{ena:#x}: an idle core stops for it");
+            }
+            assert!(b.irq_dirty);
+            b.irq_dirty = false;
+            assert!(esp_soc::SocBus::refresh_irq(&mut b));
+            assert_ne!(b.periph.uart[port].irq_sources(), 0, "{ena:#x}: released");
+            assert!(!b.irq_dirty, "{ena:#x}: and the lines are clean again");
+            assert_eq!(esp_soc::SocBus::next_deadline(&b), None, "{ena:#x}");
+        }
+    }
+
+    /// Masking a UART interrupt, or rewriting the bits already enabled, reaches the line at once and holds nothing.
+    #[test]
+    fn uart_int_ena_mask_is_presented_at_once() {
+        let mut b = SocBus::new(0, [0; 6]);
+        b.write32(0x3ff4_0024, 1).unwrap();
+        esp_soc::SocBus::uart_input(&mut b, 0, b"x");
+        b.write32(0x3ff4_000c, 1).unwrap();
+        for _ in 0..ENA_HOLD { esp_soc::SocBus::refresh_irq(&mut b); }
+        for v in [1, 0] {
+            b.write32(0x3ff4_000c, v).unwrap();
+            assert_eq!(b.periph.uart[0].irq_sources(), v as u64, "INT_ENA {v:#x} reaches the line on the next instruction");
+            assert_eq!(esp_soc::SocBus::next_deadline(&b), None, "and holds nothing");
+        }
     }
 
     #[test]
@@ -721,6 +799,7 @@ mod tests {
                 let mut b = SocBus::new(0, [0; 6]);
                 b.write32(base + 0x24, 1).unwrap();
                 b.write32(base + 0xc, 1).unwrap();
+                for _ in 0..ENA_HOLD { esp_soc::SocBus::refresh_irq(&mut b); } // past the INT_ENA hold
                 esp_soc::SocBus::uart_input(&mut b, port, b"xy");
                 assert_ne!(b.periph.uart[port].irq_sources(), 0);
                 b.irq_dirty = false;
@@ -836,6 +915,46 @@ mod tests {
         assert_eq!(esp_soc::SocBus::reboot(&mut b, [0; 6]), 12);
         assert_eq!(b.read32(0x3ff4_80b8), Ok(hint));
         assert_eq!(b.read32(0x3ff4_8034), Ok(12 | (12 << 6)));
+    }
+    fn slept_with_rtc_state(b: &mut SocBus, cause: u32) {
+        b.periph.rtc.0.ram.write(0xc8, 0x8006_0006); // STORE6, the reset hint (0xb8, see ClassicRtc::off)
+        b.write32(0x3ff4_804c, 0x1234_5678).unwrap(); // STORE0
+        b.write32(0x3ff4_8084, 1 << 31).unwrap(); // DIG_PWC.DG_WRAP_PD_EN
+        b.write32(0x3ff4_8018, 1 << 31 | 1 << 23).unwrap(); // STATE0.SLEEP_EN, TOUCH_SLP_TIMER_EN
+        b.rtc_slow[0] = 0x5a;
+        b.periph.rtc.0.slow_ticks = 123_456;
+        b.periph.rtc.0.reset_cause = cause;
+    }
+
+    #[test]
+    fn an_rtc_watchdog_reset_returns_rtc_cntl_to_power_on() {
+        let mut b = SocBus::new(4 << 20, [0; 6]);
+        let fresh: Vec<u32> = (0..0xd8).step_by(4).map(|off| b.read32(0x3ff4_8000 + off).unwrap()).collect();
+        slept_with_rtc_state(&mut b, esp_periph::RST_RTCWDT_RTC);
+        assert_eq!(esp_soc::SocBus::reboot(&mut b, [0; 6]), 16);
+        for (i, &v) in fresh.iter().enumerate() {
+            let off = i as u32 * 4;
+            let want = if off == 0x34 { 16 | 16 << 6 } else { v }; // RESET_STATE
+            assert_eq!(b.read32(0x3ff4_8000 + off).unwrap(), want, "RTC_CNTL +{off:#x}");
+        }
+        assert_eq!(b.read32(0x3ff4_8038).unwrap(), 12 << 11, "WAKEUP_ENA reset value");
+        assert_eq!(b.periph.rtc.0.slow_ticks, 0);
+        assert!(!b.periph.adc.touch_timer);
+        assert_eq!(b.rtc_slow[0], 0x5a, "RTC memory is kept");
+    }
+
+    #[test]
+    fn core_resets_keep_rtc_cntl() {
+        for cause in [esp_periph::RST_DEEPSLEEP, esp_periph::RST_RTCWDT_SYS] {
+            let mut b = SocBus::new(4 << 20, [0; 6]);
+            slept_with_rtc_state(&mut b, cause);
+            esp_soc::SocBus::reboot(&mut b, [0; 6]);
+            assert_eq!(b.read32(0x3ff4_80b8), Ok(0x8006_0006));
+            assert_eq!(b.read32(0x3ff4_804c), Ok(0x1234_5678));
+            assert_eq!(b.read32(0x3ff4_8084).unwrap() >> 31, 1);
+            assert_eq!(b.periph.rtc.0.slow_ticks, 123_456);
+            assert_eq!(b.rtc_slow[0], 0x5a);
+        }
     }
     #[test]
     fn reboot_reapplies_debug_areas() {

@@ -255,6 +255,8 @@ impl BoardInputs {
 }
 
 impl SocBus {
+    /// The I2S controller that has sent the most frames (the Mosaico's speaker codec is on I2S0).
+    fn audio_i2s(&self) -> &esp_periph::I2s { let i = &self.inner.i2s; if i[1].frames_out > i[0].frames_out { &i[1] } else { &i[0] } }
     pub fn new(flash_size: usize, mac: [u8; 6]) -> Self {
         let mut inner = S31Bus::new();
         // USB console peer so Machine can drain EP1 IN packets like a connected host.
@@ -284,6 +286,9 @@ impl SocBus {
     }
 
     pub fn write_flash(&mut self, offset: usize, data: &[u8]) -> Result<(), String> {
+        // Catch up with what SPI1 programmed and erased since the last reset, as `reboot` does.
+        let nor = self.inner.cache.take_flash();
+        if !nor.is_empty() { self.flash = nor; }
         let target = self
             .flash
             .get_mut(offset..)
@@ -380,7 +385,8 @@ impl SocBus {
     }
 
     /// MISO bytes of a DMA-receiving GP-SPI transfer into its AXI-GDMA IN channel (SPI2 trigger 1,
-    /// SPI3 trigger 2), ended with SUC_EOF as the SPI's RX EOF does.
+    /// SPI3 trigger 2), ended with SUC_EOF on the descriptor holding the last byte, as the SPI's
+    /// RX EOF does.
     fn spi_dma_rx(&mut self, host: u8, data: &[u8]) {
         let trigger = u32::from(host - 1);
         let Some(ch) = self.inner.axi_dma.gdma.in_channel_for(trigger) else {
@@ -390,7 +396,7 @@ impl SocBus {
         };
         let mut channel = self.inner.axi_dma.gdma.inp[ch];
         let mut irq_changed = false;
-        let _ = channel.receive(self, data, Some(data.len() as u32), true, |a| a >> 24 == 0x20, &mut irq_changed);
+        let _ = channel.receive(self, data, Some(data.len() as u32), false, |a| a >> 24 == 0x20, &mut irq_changed);
         self.inner.axi_dma.gdma.inp[ch] = channel;
         self.irq_dirty = true;
     }
@@ -650,6 +656,7 @@ impl esp_soc::SocBus for SocBus {
         self.inner.wifi_mac.link.attach_station(esp_soc::wifi::sta::VirtualSta::new(cfg, log))
     }
     fn attach_nat(&mut self, nat: Option<esp_soc::nat::Nat>, local_ntp: bool) -> Result<(), String> { self.inner.wifi_mac.link.set_nat(nat, local_ntp) }
+    fn wifi_nearby(&mut self, list: Vec<esp_soc::wifi::BeaconAp>) -> Result<Vec<(esp_soc::wifi::BeaconAp, &'static str)>, String> { self.inner.wifi_mac.link.set_beacons(list).ok_or_else(|| "no virtual access point".to_string()) }
     /// The host on the other end of the high-speed USB-OTG port (DR_REG_USB_OTGHS_BASE).
     fn attach_usb_host(&mut self, timing: esp_periph::usb_otg::UsbTiming) -> Result<(), String> {
         let now = self.cycles;
@@ -679,6 +686,16 @@ impl esp_soc::SocBus for SocBus {
     fn write_flash(&mut self, offset: usize, data: &[u8]) -> Result<(), String> {
         SocBus::write_flash(self, offset, data)
     }
+
+    fn read_flash(&self, offset: usize, len: usize) -> Option<&[u8]> {
+        // While the chip runs, SPI1 programs and erases the cache's NOR array; `self.flash`
+        // catches up only at `reboot`. Before the first `write_flash` or reset the cache has no array yet.
+        let nor = self.inner.cache.flash_bytes();
+        let nor = if nor.is_empty() { &self.flash[..] } else { nor };
+        nor.get(offset..).and_then(|tail| tail.get(..len))
+    }
+
+    fn flash_len(&self) -> usize { self.flash.len() }
 
     fn boot_app(&mut self, app_off: usize) -> Result<u32, String> {
         // Skip mask ROM: parse the IDF image, program Flash MMU (32 KiB pages, same as
@@ -743,6 +760,7 @@ impl esp_soc::SocBus for SocBus {
         inner.periph.efuse = efuse;
         inner.pads.strap = strap;
         inner.periph.usb.attach_host(usb_attached);
+        inner.periph.usb.usj.rx_dropped = self.inner.periph.usb.usj.rx_dropped; // counted for the whole run
         inner.spi2.log = self.inner.spi2.log;
         // Publish the cause the ROM reads (HPCOREn_RESET_CAUSE[6:1]).
         inner.interrupts.reset_cause = [cause << 1; 2];
@@ -755,6 +773,8 @@ impl esp_soc::SocBus for SocBus {
             let _ = inner.load(bus::ROM_BASE, image, image.len());
         }
         if let Some(b) = &self.board_inputs { let _ = b.apply(&mut inner, mac); }
+        // the host's audio is not the chip's: keep the capture continuous, as the S3 and P4 do
+        for (i, old) in inner.i2s.iter_mut().zip(self.inner.i2s.iter_mut()) { i.take_capture(old); }
         // The virtual AP is outside the chip: it survives the reset, as on the C6 (surviving_reboot).
         inner.wifi_mac.link = std::mem::take(&mut self.inner.wifi_mac.link).surviving_reboot();
         self.inner = inner;
@@ -805,13 +825,14 @@ impl esp_soc::SocBus for SocBus {
 
     fn serial_input(&mut self, data: &[u8]) {
         self.inner.periph.usb.attach_host(true);
-        for chunk in data.chunks(64) {
-            if chunk.is_empty() {
-                continue;
-            }
-            if self.inner.periph.usb.host_send(chunk).is_ok() {
-                self.irq_dirty = true;
-            }
+        if data.is_empty() {
+            return;
+        }
+        if self.inner.periph.usb.host_send(data).is_ok() {
+            self.irq_dirty = true;
+        } else {
+            // the guest has the controller's clock off: nothing takes the bytes, and they are counted
+            self.inner.periph.usb.usj.rx_dropped += data.len() as u64;
         }
     }
 
@@ -864,12 +885,9 @@ impl esp_soc::SocBus for SocBus {
         &*self.board
     }
 
-    /// The I2S controller that has sent the most frames (the Mosaico's speaker codec is on I2S0).
-    fn audio(&self) -> (&[i16], u32) {
-        let i = &self.inner.i2s;
-        let a = if i[1].frames_out > i[0].frames_out { &i[1] } else { &i[0] };
-        (&a.pcm, a.sample_rate)
-    }
+    fn audio(&self) -> (&[i16], u32) { let a = self.audio_i2s(); (&a.pcm, a.sample_rate) }
+    fn audio_frames(&self) -> u64 { self.audio_i2s().frames_out }
+    fn keep_audio(&mut self) { for i in &mut self.inner.i2s { i.keep_pcm = true; } }
 
     fn irq_sources_of(&self, core: usize, line: u32) -> Vec<usize> {
         let id = line + CLIC_EXT_OFFSET;
@@ -891,6 +909,7 @@ impl esp_soc::SocBus for SocBus {
 
     fn set_flash_size(&mut self, bytes: usize) {
         self.flash = vec![0xff; bytes];
+        let _ = self.inner.cache.take_flash();   // a NOR array of the old size would outlive the resize
     }
 
     fn set_strap(&mut self, v: u32) {
@@ -919,6 +938,7 @@ impl esp_soc::SocBus for SocBus {
         ) + &format!("\nesp32s31: GP-SPI2 {} transfers", self.inner.spi2.transfers) + &self.inner.i2s.iter().enumerate().filter(|(_, i)| i.frames_out != 0 || i.bytes_in != 0 || i.rx_running())
             .map(|(n, i)| format!("\nesp32s31: I2S{n} TX {} frames at {} Hz, RX {} bytes to DMA (RX rate {:?}, RX_CONF {:#x}, RX_CONF1 {:#x})", i.frames_out, i.sample_rate, i.bytes_in, i.rx_rate(), i.read(0x20), i.read(0x28))).collect::<String>() + if board.is_empty() { "" } else { "\n" } + &board
             + if wifi.is_empty() { "" } else { "\n" } + &wifi
+            + &self.inner.periph.usb.usj.report().map_or(String::new(), |u| format!("\n{u}"))
     }
 }
 
@@ -1137,6 +1157,51 @@ mod tests {
         for bytes in [0, 3 << 20, 32 << 20, 512 << 10] { assert!(BoardInputs::devkit_sized(bytes).is_none(), "{bytes}"); }
     }
 
+    /// A sector the guest erases through SPI1 (WREN, then SE: SPI1_MEM_C_FLASH_WREN and
+    /// SPI1_MEM_C_FLASH_SE, CMD bits 30 and 24; the address in SPI1_MEM_C_ADDR_REG at +4:
+    /// spi1_mem_c_reg.h, ESP-IDF v6.1, as mspi.rs) is in `read_flash` while the chip runs, before any
+    /// reset copies the NOR array back.
+    #[test]
+    fn read_flash_sees_a_guest_erase_before_the_next_reset() {
+        let mut bus = SocBus::new(1 << 20, [0; 6]);
+        bus.set_board_inputs(BoardInputs::devkit_sized(1 << 20).unwrap()).unwrap();
+        bus.write_flash(0, &[0xa5; 0x3000]).unwrap();
+        let spi1 = crate::mspi::BASE + 0x1000;
+        bus.write32(spi1 + 4, 0x1000).unwrap();              // ADDR
+        bus.write32(spi1, 1 << 30).unwrap();                 // WREN
+        bus.write32(spi1, 1 << 24).unwrap();                 // SE
+        assert!(bus.read_flash(0x1000, 0x1000).unwrap().iter().all(|&b| b == 0xff), "the erased sector");
+        assert!(bus.read_flash(0, 0x1000).unwrap().iter().all(|&b| b == 0xa5), "the sector before it");
+        assert_eq!(bus.read_flash(0x2000, 1), Some(&[0xa5][..]));
+    }
+
+    /// A `write_flash` while the chip runs lands on top of what the guest erased through SPI1
+    /// (SPI1_MEM_C_FLASH_WREN, SPI1_MEM_C_FLASH_SE: spi1_mem_c_reg.h, ESP-IDF v6.1) instead of
+    /// copying the image from the last reset over it.
+    #[test]
+    fn write_flash_keeps_a_guest_erase_since_the_last_reset() {
+        let mut bus = SocBus::new(1 << 20, [0; 6]);
+        bus.set_board_inputs(BoardInputs::devkit_sized(1 << 20).unwrap()).unwrap();
+        bus.write_flash(0, &[0xa5; 0x3000]).unwrap();
+        let spi1 = crate::mspi::BASE + 0x1000;
+        bus.write32(spi1 + 4, 0x1000).unwrap();              // ADDR
+        bus.write32(spi1, 1 << 30).unwrap();                 // WREN
+        bus.write32(spi1, 1 << 24).unwrap();                 // SE
+        bus.write_flash(0x2000, &[0x5a; 4]).unwrap();
+        assert!(bus.read_flash(0x1000, 0x1000).unwrap().iter().all(|&b| b == 0xff), "the erase survives");
+        assert_eq!(bus.read_flash(0x2000, 5), Some(&[0x5a, 0x5a, 0x5a, 0x5a, 0xa5][..]), "the write lands");
+    }
+
+    /// A resize after an image was written leaves no NOR array of the old size behind, so
+    /// `read_flash` and `flash_len` agree.
+    #[test]
+    fn set_flash_size_after_write_flash_reads_the_new_size() {
+        let mut bus = SocBus::new(1 << 20, [0; 6]);
+        bus.write_flash(0, &[0xa5; 16]).unwrap();
+        bus.set_flash_size(2 << 20);
+        assert_eq!(bus.read_flash(0, bus.flash_len()).map(|f| (f.len(), f[0])), Some((2 << 20, 0xff)));
+    }
+
     /// EX265: a store to plain memory no longer ends the dispatch when the interrupt refresh it
     /// would have caused cannot change anything; after a device access it refreshes on the spot.
     #[test]
@@ -1294,6 +1359,23 @@ mod tests {
         assert_eq!((raw >> 1) & 0x3f, esp_periph::RST_SW_CPU);
     }
 
+    /// A chip reset keeps the host's audio capture (`--wav` writes what came before it too) and
+    /// `keep_audio`, as on the S3 and P4; the controllers themselves are fresh.
+    #[test]
+    fn a_reset_keeps_the_audio_capture() {
+        let mut bus = SocBus::new(1 << 20, [0; 6]);
+        esp_soc::SocBus::keep_audio(&mut bus);
+        bus.inner.i2s[0].capture(&[1, 2, 3]); bus.inner.i2s[1].capture(&[4]);
+        bus.inner.i2s[0].int_ena = 0xf;
+        esp_soc::SocBus::reboot(&mut bus, [0; 6]);
+        assert_eq!(esp_soc::SocBus::audio(&bus).0, [1, 2, 3]);
+        assert_eq!(esp_soc::SocBus::audio_frames(&bus), 3);
+        let i = &bus.inner.i2s;
+        assert_eq!((&i[1].pcm[..], i[1].frames_out), (&[4][..], 1));
+        assert!(i[0].keep_pcm && i[1].keep_pcm, "--wav still keeps everything");
+        assert_eq!(i[0].int_ena, 0, "the controller itself is reset");
+    }
+
     #[test]
     fn uart_store_reaches_console_through_machine_bus() {
         use emu_core::Bus;
@@ -1329,6 +1411,9 @@ mod tests {
             bus.write32(spi, 1 << 24).unwrap();
             assert_eq!(bus.read32(spi).unwrap() & 1 << 24, 0, "USR done");
         };
+        // Sleep out and display on, which a firmware sends after reset before the glass shows frame memory.
+        send(&mut bus, 0x02, 0x11, &[]);
+        send(&mut bus, 0x02, 0x29, &[]);
         send(&mut bus, 0x02, 0x2a, &[0, 10, 0, 11]);
         send(&mut bus, 0x02, 0x2b, &[0, 20, 0, 20]);
         send(&mut bus, 0x32, 0x2c, &[0xf8, 0x00, 0x07, 0xe0]);
@@ -1340,6 +1425,36 @@ mod tests {
         bus.write32(GPIO_BASE + 0x14, 1 << (60 - 32)).unwrap();
         send(&mut bus, 0x32, 0x2c, &[0x12, 0x34]);
         assert_eq!(bus.board.display().unwrap().3, 0, "an unpowered panel lost its RAM");
+    }
+
+    /// MISO by DMA fills the AXI-GDMA IN chain of SPI2's trigger 1; only the descriptor holding the
+    /// last byte comes back with SUC_EOF.
+    #[test]
+    fn gpspi2_rx_dma_ends_the_in_chain_at_its_last_byte() {
+        use emu_core::Bus;
+        struct Miso;
+        impl esp_soc::BoardModel for Miso {
+            fn name(&self) -> &'static str { "miso" }
+            fn spi_transfer(&mut self, _: u8, _: &[u8], n: usize) -> Vec<u8> { (0..n).map(|i| 0x50 + i as u8).collect() }
+        }
+        let mut bus = SocBus::new(1 << 20, [0; 6]);
+        bus.board = Box::new(Miso);
+        let (desc, buf) = (bus::SRAM_BASE + 0x1000, bus::SRAM_BASE + 0x1100);
+        for i in 0..2 {
+            bus.write32(desc + 12 * i, 4 | 1 << 31).unwrap();
+            bus.write32(desc + 12 * i + 4, buf + 4 * i).unwrap();
+            bus.write32(desc + 12 * i + 8, if i == 0 { desc + 12 } else { 0 }).unwrap();
+        }
+        let ch = &mut bus.inner.axi_dma.gdma.inp[0];
+        (ch.peri_sel, ch.desc, ch.running) = (1, desc, true);
+        let spi = bus::GPSPI2;
+        bus.write32(spi + 0x30, 1 << 27).unwrap();                         // DMA_RX_ENA
+        bus.write32(spi + 0x10, 1 << 28).unwrap();                         // MISO only
+        bus.write32(spi + 0x1c, 6 * 8 - 1).unwrap();
+        bus.write32(spi, 1 << 24).unwrap();
+        assert_eq!((bus.read32(buf).unwrap(), bus.read32(buf + 4).unwrap() & 0xffff), (0x5352_5150, 0x5554));
+        assert_eq!(bus.read32(desc).unwrap(), 4 | 4 << 12, "full, owner CPU, no EOF");
+        assert_eq!(bus.read32(desc + 12).unwrap(), 4 | 2 << 12 | 1 << 30, "length 2, SUC_EOF");
     }
 
     /// esp-hal 1.2.3 `OneShotTimer::schedule` on TIMG `group`'s timer `t`, through the bus: stop

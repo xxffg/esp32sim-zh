@@ -695,10 +695,33 @@ fn mosaico_demo_s31() {
         assert!(demo.contains(want), "missing {want:?}:\n{demo}");
     }
     assert!(r.stderr.contains("[emu] mosaico: CO5300") && r.stderr.contains("power on, reset released; 0 transactions dropped"), "{}", r.stderr);
+    // esp_lcd_co5300 wakes the panel and turns it on; the BSP sets full brightness (0x51 = 0xFF).
+    assert!(r.stderr.contains("pixels, display on, awake, brightness 255; power on"), "{}", r.stderr);
     assert!(r.stderr.contains("[emu] mosaico: motor off, 1 starts, 120 ms on"), "{}", r.stderr);
     expect_text("mosaico-demo-s31.demo.txt", &demo);
     expect_sha("mosaico-demo-s31.png.sha256", &std::fs::read(&png).unwrap());
     expect_u64("mosaico-demo-s31.insns", r.insns);
+}
+
+/// A tap shorter than the demo's read of the CST9220, then a press: a trackpad's tap-to-click on
+/// the page sends the press and the release a few milliseconds apart. The demo reads the
+/// controller only after INT has fallen. The tap's press is kept until it is read, so its release
+/// takes a second read: INT has to fall again for it, or LVGL keeps the finger down and takes the
+/// next press for a move (`touch 1` only). A tap dropped altogether would print `touch 1 at
+/// 120,360`.
+#[test] #[ignore = "needs the ESP32-S31 mask ROM ELF"]
+fn mosaico_demo_s31_quick_tap_then_press() {
+    let rom = rom("esp32s31_rev0");
+    for tap_ms in [1, 5, 20] {
+        let script = tmp(&format!("mosaico-quick-tap-{tap_ms}.txt"));
+        std::fs::write(&script, format!("3.0 touch 300 200 1\n3.{tap_ms:03} touch 300 200 0\n3.8 touch 120 360 1\n4.1 touch 120 360 0\n")).unwrap();
+        let r = run(BIN_S31, &["--rom", rom.to_str().unwrap(), "--boot", "rom", "--board", "mosaico", "--no-dump",
+            "--bootloader", &format!("{FW}/s31-mosaico-demo-bootloader.bin"), "--ptable", &format!("{FW}/s31-mosaico-demo-ptable.bin"), "--app", &format!("{FW}/s31-mosaico-demo.bin"),
+            "--script", script.to_str().unwrap(), "--max-seconds", "4.6"]);
+        assert!(!r.stdout.contains("Guru Meditation") && !r.stdout.contains("abort()"), "the app panicked:\n{}", r.stdout);
+        let touches: Vec<&str> = r.stdout.lines().filter_map(|l| l.split_once("demo: ")).map(|(_, rest)| rest).filter(|l| l.starts_with("touch ")).collect();
+        assert_eq!(touches, ["touch 1 at 300,200", "touch 2 at 120,360"], "a {tap_ms} ms tap, then a press:\n{}", r.stdout);
+    }
 }
 
 /// The P4 with an ESP32-C6 co-processor on SDIO (`examples/esp-hosted-p4`): IDF's WiFi station
