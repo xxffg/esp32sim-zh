@@ -239,7 +239,7 @@
       "updatedAt": "2026-12-26T02:28:34.659Z"
     },
     "7a55b893608f3cfd01f261e19393f5900a73f02df5499415a569e79798af0249": {
-      "zh": "eprintln!(\"用法：esp32sim [--chip esp32|s3|c3|c5|c6|p4|s31] --boot rom|app --bootloader B.bin --ptable P.bin --app A.bin [--elf X.elf]... [选项]\");",
+      "zh": "eprintln!(\"usage: esp32sim [--chip esp32|s3|c3|c5|c6|p4|s31] --boot rom|app --bootloader B.bin --ptable P.bin --app A.bin [--elf X.elf]... [选项]\");",
       "model": "deepseek-chat",
       "updatedAt": "2026-12-26T02:28:36.646Z"
     },
