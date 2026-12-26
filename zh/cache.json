@@ -13,6 +13,11 @@
       "model": "deepseek-chat",
       "updatedAt": "2026-12-16T12:58:29.762Z"
     },
+    "067b14eba3d16b8a8bd17d973bd5095030bec196f9f8d23055d929287cff31bb": {
+      "zh": "eprintln!(\"       此处默认芯片：{}；esp32sim-c3/c5/c6/p4/s31 等同于 --chip c3 / c5 / c6 / p4 / s31\", chip);",
+      "model": "deepseek-chat",
+      "updatedAt": "2026-12-26T02:28:36.646Z"
+    },
     "0fae585ed7ce6145ca00b733d44909acc8754241d384b8642ab66cdcc073e114": {
       "zh": "                        WS2812  PIN:LEDS:ws2812  接在 RMT 数据引脚上的可寻址灯带\");",
       "model": "deepseek-chat",
@@ -27,6 +32,11 @@
       "zh": "eprintln!(\"  --pcap F              把站点的以太网帧（双向）写入 pcap 文件 F（需要 --wifi 或 --wifi-sta）\");",
       "model": "deepseek-chat",
       "updatedAt": "2026-11-26T04:38:58.913Z"
+    },
+    "11e418ac95b24b4195639f4f721f2eb2d289fe20203ba659403e1e2e9d0e40da": {
+      "zh": "<a href=\"https://www.schematik.io/simulator\">打开 Schematik 的模拟器 ↗</a>",
+      "model": "deepseek-chat",
+      "updatedAt": "2026-12-26T02:28:34.338Z"
     },
     "121b0051fa37672b82ce7c857ffa49805a9ff0584a5acb6a5fcb1b50f8a7fd3e": {
       "zh": "eprintln!(\"  --imu-motion N        脚本化 IMU 运动：0 静止，1 为 30 秒倾斜/翻转/摇晃脚本（amoled18-v2、mosaico）\");",
@@ -43,6 +53,26 @@
       "model": "deepseek-chat",
       "updatedAt": "2026-11-26T04:38:58.626Z"
     },
+    "18c74988d58b7cb08012260e90cc09caea72302dbc409693fd5a6c8d199fc79c": {
+      "zh": "<p>弦乐、两台 ARP 2600、节奏机、磁带回声和混响，用定点 C 编写，运行在 M5Stack Cardputer ADV 上。内置 16 个场景，可自动演奏。启用音频，按空格键，然后用键盘一起演奏：每个按键都有标注。</p>",
+      "model": "deepseek-chat",
+      "updatedAt": "2026-12-26T02:28:34.659Z"
+    },
+    "19618f1006e8b8fb01a9147de342a0cf2158115e7f78cd1da2742eee05dac3cd": {
+      "zh": "<dt>Wi-Fi</dt><dd>尚未支持：Wi-Fi 6、BLE 和 802.15.4 即将推出</dd>",
+      "model": "deepseek-chat",
+      "updatedAt": "2026-12-26T02:28:34.338Z"
+    },
+    "1b39b203db0d396ff33d69fd5920b4e7fe8b6002a23917c1a561659ec9fff247": {
+      "zh": "None => esp32s3::board::make_board(&o.board).unwrap_or_else(|| { eprintln!(\"未知开发板 '{}'（atech14、waveshare-cam、waveshare-lcd4b、waveshare-amoled18-v2、waveshare-amoled175、stopwatch、cardputer-adv、none、custom、socket:PATH、tcp:HOST:PORT）\", o.board); std::process::exit(2) }),",
+      "model": "deepseek-chat",
+      "updatedAt": "2026-12-26T02:28:37.549Z"
+    },
+    "1c423fb9cabfd8d7af0d771b57bb3b245c981449fe6bf80569fcde64ccef5e77": {
+      "zh": "<h2 id=\"latest-h\">v0.5.0 新功能 <time datetime=\"2026-12-23\">2026 年 12 月 23 日</time></h2>",
+      "model": "deepseek-chat",
+      "updatedAt": "2026-12-26T02:28:34.659Z"
+    },
     "1ffe6121c8ff8d0e62289e2f41357ae852855963101fae615c9b36acbd2042dd": {
       "zh": "                        I2C     BUS:ADDR:MODEL   bmp180、bmp280、bmi270、bmm150、ft5x06、aht10、aht20、aht21、lsm6ds3、sh1106、tcs34725\");",
       "model": "deepseek-chat",
@@ -58,15 +88,40 @@
       "model": "deepseek-chat",
       "updatedAt": "2026-12-02T04:11:16.111Z"
     },
+    "2c1175157235799aeb4762cb26ac0c7f0df8cfac75b57c654787bde08482451f": {
+      "zh": "esp32::board::make_board(board).unwrap_or_else(|| usage_error(&format!(\"未知经典 ESP32 开发板 '{board}'（none、bare、esp32dev、wroom32、ttgo-tdisplay、cyd、ai-thinker-cam、ulanzi-tc001、waveshare-ros-driver、socket:PATH、tcp:HOST:PORT）\")))",
+      "model": "deepseek-chat",
+      "updatedAt": "2026-12-26T02:28:37.549Z"
+    },
+    "318157da1f651c0b3cad249baaf14c424227e5383500bddc15542d50d793fa72": {
+      "zh": "c => { eprintln!(\"--chip {}：esp32、s3、c3、c5、c6、p4 或 s31\", c); std::process::exit(2) }",
+      "model": "deepseek-chat",
+      "updatedAt": "2026-12-26T02:28:37.549Z"
+    },
     "34d295d8f5bf0fef20a0dbb9316c2c2baede9de13fd5b260c6ac625e7568426e": {
       "zh": "eprintln!(\"  --max-seconds S       模拟 S 秒后停止（务必指定：运行会返回）\");",
       "model": "deepseek-chat",
       "updatedAt": "2026-11-26T04:38:58.913Z"
     },
+    "370a574d371bde89a8988dc6ceb1e1a71971f20371891226a36f2b304aa98a45": {
+      "zh": "<li><a href=\"https://github.com/mikroverk/esp32sim/blob/main/docs/cli.md\"><b>新增 40 多种设备模型：</b>传感器、显示屏、时钟等，通过 <code>--device</code> 接入</a></li>",
+      "model": "deepseek-chat",
+      "updatedAt": "2026-12-26T02:28:34.659Z"
+    },
+    "37a86b673a012d790cb98be4b4d938ea8120b5de4b94562f24cf96e7c3ec126c": {
+      "zh": "<div class=\"body\"><div class=\"meta\"><span>ESP32-S3</span><span>Cardputer ADV · 键盘 · 音频</span></div>",
+      "model": "deepseek-chat",
+      "updatedAt": "2026-12-26T02:28:34.659Z"
+    },
     "380de2c74f8ecc6ba2a9b3f436e1cc4491da0d051409c2a7a1f226df06dfbbaf": {
       "zh": "eprintln!(\"                        (amoled18-v2、amoled175、mosaico；在 --board custom 上驱动 lsm6ds3 和 mpu6500/mpu6886/mpu9250，并让 aht20 漂移)\");",
       "model": "deepseek-chat",
       "updatedAt": "2026-12-16T12:58:29.762Z"
+    },
+    "397b8f7cdf7735d22442d69fc6fe5c68963b7a709d047da0c2843cc496a14722": {
+      "zh": "<dt>CPU</dt><dd>1 × RISC-V RV32IMAC @ 240 MHz，标准 CLIC</dd>",
+      "model": "deepseek-chat",
+      "updatedAt": "2026-12-26T02:28:34.338Z"
     },
     "3a14c509136fb426f0bc2ebd59c256f56851e1fd2fd9be38357da209dae82f95": {
       "zh": "None => esp32c6::board::make_board(name).unwrap_or_else(|| { eprintln!(\"--board {}：none、waveshare-c6-lcd147、xiao-esp32c6，或在 C6 上使用 socket:PATH 或 tcp:HOST:PORT\", name); std::process::exit(2) }),",
@@ -83,20 +138,55 @@
       "model": "deepseek-chat",
       "updatedAt": "2026-11-26T04:38:58.913Z"
     },
+    "3c3f8fdfffc0f94abb8d63a32c368ec1ba37440f6224aa382fc59df2246010e5": {
+      "zh": "eprintln!(\"       esp32sim --flash-image flash.bin --boot rom [选项]            （用整份闪存转储代替三个镜像）\");",
+      "model": "deepseek-chat",
+      "updatedAt": "2026-12-26T02:28:36.646Z"
+    },
     "437e12336f83d2a49cf8c84db59f6c733ccd9126fe6eca8a08fa7019ec76a9c4": {
       "zh": "                        （amoled18-v2、mosaico；在 --board custom 下驱动 lsm6ds3，并让 aht20 漂移）\");",
       "model": "deepseek-chat",
       "updatedAt": "2026-12-02T04:11:16.111Z"
+    },
+    "4a23aef1613f89ecdacb2412df23f402a6e0bb9088547e8cee5baa97bf312b3c": {
+      "zh": "<div class=\"chip\"><h3>ESP32-C5 <small>早期</small></h3><dl>",
+      "model": "deepseek-chat",
+      "updatedAt": "2026-12-26T02:28:34.338Z"
+    },
+    "4a631ddfc7fd1a8606fec519c1b7fa250f87a73589f751e6a941dd9fe1109385": {
+      "zh": "<dt>开发板</dt><dd>Waveshare ESP32-C5-MINI-KIT：通过 RMT 驱动 WS2812，BOOT 按钮；仅支持命令行，尚未出现在本页</dd>",
+      "model": "deepseek-chat",
+      "updatedAt": "2026-12-26T02:28:34.338Z"
+    },
+    "4ac093ade20e65c4a34870a3a46a8ac38b79c4c0004c7114317c2d72bfe69367": {
+      "zh": "<p class=\"lede\">esp32sim 是乐鑫 ESP32-S3、C3、C5、C6、P4、S31 以及经典 ESP32 的指令级模拟器，用 Rust 编写。它启动真实的芯片自带 ROM、真实的引导程序，以及未经修改的应用固件镜像。你可以在此标签页运行（C5 目前仅限命令行），或在命令行把它当作可由编码代理驱动的硬件测试台。</p>",
+      "model": "deepseek-chat",
+      "updatedAt": "2026-12-26T02:28:34.659Z"
     },
     "4c8ec4e297ce7c6a3dbc8b96276c00b26c36c2dd3376b6b0cd55b34cdaeb1ca7": {
       "zh": "  --device SPEC         （S3）配合 --board custom，把单个设备接到裸模块上；可重复。\");",
       "model": "deepseek-chat",
       "updatedAt": "2026-12-02T04:11:16.111Z"
     },
+    "4e6520a0b5925bec69a8acd0cee1f80643f78e90990f810ec6dcc2bfee89075b": {
+      "zh": "<p>更多可在浏览器里玩的 ESP32 项目，包括掌上游戏机和虚拟宠物。四个构建无需账号即可运行。</p></div>",
+      "model": "deepseek-chat",
+      "updatedAt": "2026-12-26T02:28:34.336Z"
+    },
+    "505a369eaaccf07d97bccb7d8594cb414fa799804d9b35f738fc6191aa71f31f": {
+      "zh": "<p>第七款芯片 ESP32-C5 已支持命令行，但目前还没有无线电。新增了多款开发板，包括 M5Stack Cardputer ADV 和 Waveshare 的 AMOLED 1.75。还新增了 40 多个设备模型，可用 <code>--device</code> 连接。RISC-V 芯片在 ARM64 电脑和浏览器中获得了 JIT，Xtensa 芯片在 x86-64 上获得了 JIT。被模拟的芯片可以充当 WiFi 接入点。S3、C3 和 C6 可通过定时器从深度睡眠中唤醒。</p>",
+      "model": "deepseek-chat",
+      "updatedAt": "2026-12-26T02:28:34.338Z"
+    },
     "5221ed209bb7825ba06c77c598b1bec5ca54c5c0a8b671eda5f3f163f655af93": {
       "zh": "eprintln!(\"  --web PORT            在 http://127.0.0.1:PORT/ 实时提供开发板界面\");",
       "model": "deepseek-chat",
       "updatedAt": "2026-11-26T04:38:58.626Z"
+    },
+    "543d1089dd5a5de2e34ac6f9ee9585b8027b1243baa5593a0e904c5cac4e1a75": {
+      "zh": "<span class=\"kicker\">ESP32 · S3 · C3 · C5 · C6 · P4 · S31 — Xtensa 与 RISC-V</span>",
+      "model": "deepseek-chat",
+      "updatedAt": "2026-12-26T02:28:34.659Z"
     },
     "589da1992d20caeaef397e43993f1bcf7cbf98e51fdda9f70b78ce5ec4508a74": {
       "zh": "如果 o.uart_tcp.is_some() && o.uart_tcp == o.uart1_tcp && !o.uart_tcp.as_deref().is_some_and(|a| a.ends_with(\":0\")) { usage_error(\"--uart-tcp 与 --uart1-tcp 需要使用不同的地址\"); }",
@@ -112,6 +202,11 @@
       "zh": "eprintln!(\"                        mpu9250 在 0x0c 处包含 AK8963，由 INT_PIN_CFG.BYPASS_EN 启用\");",
       "model": "deepseek-chat",
       "updatedAt": "2026-12-16T12:58:29.762Z"
+    },
+    "69560e3c81683fc09ab8e17222d35efa7c02b0f8fc2b100767998d1c59bcabc2": {
+      "zh": "eprintln!(\"  --flash-mb N, --psram-mb N   内存大小（S3 默认 8 / 2，C3、C5、C6 和经典款 4 / 0，P4 16 / 0，S31 2，mosaico 16 / 16）\");",
+      "model": "deepseek-chat",
+      "updatedAt": "2026-12-26T02:28:37.549Z"
     },
     "6ee2ec6fd144b3ef463de8ffdba972b70457c03b87c5a6a201322259c9a94f12": {
       "zh": "如果 !o.inject_ons.is_empty() && o.script.is_some() { usage_error(\"--inject-on 与 --script 同时使用：等待会阻塞脚本；请把它们放进脚本里（waituart0、uart0）\"); }",
@@ -138,6 +233,36 @@
       "model": "deepseek-chat",
       "updatedAt": "2026-12-02T04:11:16.111Z"
     },
+    "79f9581e4667a344a63c7f14842525cc90f02ea6229916ca69f75e33771e8639": {
+      "zh": "<li><a href=\"run.html?wasm&amp;fw=orrery\"><b>M5Stack Cardputer ADV：</b>在浏览器里用键盘演奏 ORRERY，一支合成器乐队</a></li>",
+      "model": "deepseek-chat",
+      "updatedAt": "2026-12-26T02:28:34.659Z"
+    },
+    "7a55b893608f3cfd01f261e19393f5900a73f02df5499415a569e79798af0249": {
+      "zh": "eprintln!(\"用法：esp32sim [--chip esp32|s3|c3|c5|c6|p4|s31] --boot rom|app --bootloader B.bin --ptable P.bin --app A.bin [--elf X.elf]... [选项]\");",
+      "model": "deepseek-chat",
+      "updatedAt": "2026-12-26T02:28:36.646Z"
+    },
+    "7bbd92c33fd48af46d2be26e9f1ff56817bc63e245cce36dce07bb70b603688e": {
+      "zh": "<p>七款 SoC，覆盖乐鑫的两种 CPU 架构。大部分 SoC 模型是共用的；只有 CPU crate 是分开的。这些数字来自 README 及其测试。</p>",
+      "model": "deepseek-chat",
+      "updatedAt": "2026-12-26T02:28:34.338Z"
+    },
+    "807ae86356e7aaabeeb27504857b85fda2d064d6941c1a900d502afcc474dddc": {
+      "zh": "eprintln!(\"  --display-rotate N    面板安装时被旋转：--tft-png 和脚本触摸都按旋转 N 度后的视图\");",
+      "model": "deepseek-chat",
+      "updatedAt": "2026-12-26T02:28:37.549Z"
+    },
+    "875b11e4eea020a147be95c2142c2a90b6e1445c19151af4455b4655a74a7b8d": {
+      "zh": "<dt>速度</dt><dd>块解释器 + AArch64 和 x86-64 JIT，在 Apple silicon 上约 150–240 Minsn/s</dd>",
+      "model": "deepseek-chat",
+      "updatedAt": "2026-12-26T02:28:34.338Z"
+    },
+    "89930e625b345e8d76460e55efc9e080ceaf727a7f67e5a9135058dca5c75bd7": {
+      "zh": "eprintln!(\"                        SPI     SCLK:MOSI:CS:DC:st7735|ili9341|ili9486|ili9488|gc9b72  位操作 DCS 面板\");",
+      "model": "deepseek-chat",
+      "updatedAt": "2026-12-26T02:28:36.646Z"
+    },
     "8df7a93063bd86e577cb114ad130c9025a68cd6be4d965318c8a5e374dc480ba": {
       "zh": "eprintln!(\"                        SPI     SCLK:MOSI:CS:DC:st7735|ili9341|ili9486|ili9488  位操作 DCS 面板\");",
       "model": "deepseek-chat",
@@ -147,6 +272,11 @@
       "zh": "                        同时加 --wifi 时，客户机两者兼具，即 AP+STA）\");",
       "model": "deepseek-chat",
       "updatedAt": "2026-12-02T04:11:16.111Z"
+    },
+    "8fa982e341a0a23128c34ad7a985f50fd5ab2d4bf2d7ec9e30a3fac92869948a": {
+      "zh": "eprintln!(\"                        8080    WR:RS:CS:D0:D1:D2:D3:D4:D5:D6:D7:ili9341|ili9486|ili9488  GPIO 驱动的 8 位并口面板\");",
+      "model": "deepseek-chat",
+      "updatedAt": "2026-12-26T02:28:36.646Z"
     },
     "904b932b75df26bc1127fe50cf617dbb0f9fd0f126946de15814c8b2089ed119": {
       "zh": "eprintln!(\"  --console usb|uart0|both|none   打印哪些控制台（uart0 显示 ROM 和引导程序）\");",
@@ -158,25 +288,70 @@
       "model": "deepseek-chat",
       "updatedAt": "2026-11-26T04:38:58.913Z"
     },
+    "9125b5b2d46568428197e48fafdcdf961a96bdadff6ee701c03a1ae956f7bf80": {
+      "zh": "<div class=\"row\" id=\"amoled175buttons\" style=\"display:none;margin-top:8px\"><span class=\"boardbtn\" data-pin=\"0\">BOOT (GPIO 0)</span><span class=\"boardbtn\" data-power=\"key\">PWR</span><label class=\"st\"><input type=\"checkbox\" id=\"amoled175usb\"> USB 供电</label><label class=\"st\"><input type=\"checkbox\" id=\"amoled175bat\" checked> 电池</label><label class=\"st\"><input type=\"number\" id=\"amoled175mv\" value=\"3900\" min=\"0\" max=\"8191\" style=\"width:5em\"> mV</label><label class=\"st\"><input type=\"number\" id=\"amoled175pct\" value=\"60\" min=\"0\" max=\"100\" style=\"width:4em\"> %</label></div>",
+      "model": "deepseek-chat",
+      "updatedAt": "2026-12-26T02:28:36.646Z"
+    },
     "949e10030dec759ca6a33c37e7d46879540f8fcdcb496b820337141a3e2f4232": {
       "zh": "eprintln!(\"  --mic-wav [PORT:]F    向 I2S RX 播放一次 16 位 PCM WAV（默认控制器 0），会重采样\");",
       "model": "deepseek-chat",
       "updatedAt": "2026-11-26T04:38:58.626Z"
+    },
+    "98bffae2645d59a4fef1e59fe545d041965a5a4877c115679935e60f5b4cd067": {
+      "zh": "eprintln!(\"                        顺时针（0、90、180、270），--web 页面也以此起始，同其 ?rotate=N\");",
+      "model": "deepseek-chat",
+      "updatedAt": "2026-12-26T02:28:37.549Z"
     },
     "98f8912497f8ee7010beb42569a0e9c0f60161b91ba5c8a3796c923d3e2d7e9a": {
       "zh": "eprintln!(\"                        配合 --wifi-sta，经由它连到客户机的接入点)\");",
       "model": "deepseek-chat",
       "updatedAt": "2026-12-02T04:11:15.380Z"
     },
+    "998b6bc320f40323b705aac670c7b5755e7edddff2b362ebb887acaf250924a8": {
+      "zh": "<h3>ORRERY，一支装在 Cardputer 里的乐队</h3>",
+      "model": "deepseek-chat",
+      "updatedAt": "2026-12-26T02:28:34.659Z"
+    },
     "99cb142776825c1e628aa35da66190cd79ac126daa93e2fb7d712468b5cab77a": {
       "zh": "                        socket:PATH 或 tcp:HOST:PORT，另一进程中的开发板：docs/socket-board.md）\");",
       "model": "deepseek-chat",
       "updatedAt": "2026-12-02T04:11:16.111Z"
     },
+    "9a62b25070573acd23cbbfaf66d3cda2a224dce6a81802bcc198b497f9e240df": {
+      "zh": "<a href=\"https://github.com/mikroverk/esp32sim/blob/main/docs/esp32c5.md\">C5 状态</a>",
+      "model": "deepseek-chat",
+      "updatedAt": "2026-12-26T02:28:34.338Z"
+    },
+    "9f4165108ea679d8393aac335c7627f177a7aa45f3721aa7e68c8546f48d7c6d": {
+      "zh": "m.bus.board = esp32c5::board::make_board(name).unwrap_or_else(|| usage_error(&format!(\"--board {name}：C5 上为 none 或 waveshare-c5-mini\")));",
+      "model": "deepseek-chat",
+      "updatedAt": "2026-12-26T02:28:37.549Z"
+    },
+    "a00b7ada382d17ae5c7dea7020eb5748bd0b1f1422ded0a5c7cacb98bb5ad2f1": {
+      "zh": "<div class=\"go\"><a href=\"https://github.com/mikroverk/esp32sim/releases/tag/v0.5.0\">发行说明与下载</a></div>",
+      "model": "deepseek-chat",
+      "updatedAt": "2026-12-26T02:28:36.646Z"
+    },
+    "a8fb45a888915c237012f4efbfb84209445f67771322ad0d04258eeb4c8ee96a": {
+      "zh": "eprintln!(\"                        GPIO    SCLK:CS:SO:max6675  热电偶转换器，通过翻转 SCLK 和 CS 读取\");",
+      "model": "deepseek-chat",
+      "updatedAt": "2026-12-26T02:28:36.646Z"
+    },
     "ad02fe86496156006f32071898c7edf29beb6c85d0a5374f74861112d376f1c2": {
       "zh": "eprintln!(\"                        --uart1-tcp H:P 对 UART1 做同样的事\");",
       "model": "deepseek-chat",
       "updatedAt": "2026-11-26T04:38:58.626Z"
+    },
+    "ad383acc233c2424f6ad00baef9916223207774846d2d939bf835ade175c8a1f": {
+      "zh": "<div><span class=\"kicker\">基于 esp32sim 构建</span><h3>Schematik 在线模拟器</h3>",
+      "model": "deepseek-chat",
+      "updatedAt": "2026-12-26T02:28:34.659Z"
+    },
+    "adf4795e8e674e40c53b64563e6e2c53ab332dadc5749f039f71abd426f77fd2": {
+      "zh": "eprintln!(\"                        SPI     SCLK:MOSI:CS:RS:ili9225  176x220 面板，自带索引/数据寄存器\");",
+      "model": "deepseek-chat",
+      "updatedAt": "2026-12-26T02:28:36.646Z"
     },
     "b596a70800106d75b3db6fe47de561dc78d1b14f572c62c6918f263f9fc0c4d7": {
       "zh": "  --imu-motion N        脚本化传感器运动：0 静止，1 为 30 秒倾斜/翻转/摇晃脚本\");",
@@ -193,6 +368,11 @@
       "model": "deepseek-chat",
       "updatedAt": "2026-12-16T12:58:29.762Z"
     },
+    "beadfe6431966fde205da66b6cf7d9e3c043733bd7f68f6718da790cc266ac51": {
+      "zh": "<div class=\"row\"><strong>面板</strong><span class=\"st\" id=\"lcdstat\">ST7701S 480×480，走 RGB 总线 — 点击或拖动可触摸</span><span class=\"st\" id=\"lcdstate\"></span><span style=\"flex:1\"></span><label class=\"st\">旋转 <select id=\"lcdrot\"><option value=\"0\">0°</option><option value=\"90\">90°</option><option value=\"180\">180°</option><option value=\"270\">270°</option></select></label></div>",
+      "model": "deepseek-chat",
+      "updatedAt": "2026-12-26T02:28:36.646Z"
+    },
     "bf73c60bef3cb86ca1faa8fd951ef9413740f24808b8564a3f2ecb751abd9d16": {
       "zh": "                        SPI     SCLK:MOSI:CS:RS:nt7534|st7565  一块 128x64 单色面板\");",
       "model": "deepseek-chat",
@@ -208,10 +388,20 @@
       "model": "deepseek-chat",
       "updatedAt": "2026-11-26T04:38:58.913Z"
     },
+    "c2fde2ddfbb65056a3862bc7526b9e31d271e81669a74498effc70f1241d12db": {
+      "zh": "eprintln!(\"                        SPI     SCLK:MOSI:CS:st7920  串行模式的 128x64 ST7920（CS 高电平有效）\");",
+      "model": "deepseek-chat",
+      "updatedAt": "2026-12-26T02:28:36.646Z"
+    },
     "c3030ff6490b2d9527f8625b142d9bc0648d8b63d5c251fb759a0ca8b07de6da": {
       "zh": "if o.inject_ons.len() > o.injects.len() { usage_error(\"每个 --inject-on 都需要一个 --inject：它们按给定顺序配对\"); }",
       "model": "deepseek-chat",
       "updatedAt": "2026-11-26T04:38:58.626Z"
+    },
+    "c305f70a5eb8c2bc12da97668f2dac65d93a1cdb8601f82a39be3285a6bbc4c4": {
+      "zh": "<time datetime=\"2026-12-23\">2026 年 12 月 23 日</time>",
+      "model": "deepseek-chat",
+      "updatedAt": "2026-12-26T02:28:34.338Z"
     },
     "c4ff7862f9520c5875481aa150cb3ed049a076615a1cc09ef808184bf078147d": {
       "zh": "eprintln!(\"  --script F            在模拟时刻执行宿主机动作（按键、触摸、串口输入、停止）\");",
@@ -222,6 +412,11 @@
       "zh": "m.bus.board = esp32s3::board::make_board(&o.board).unwrap_or_else(|| { eprintln!(\"未知开发板 '{}'（atech14、waveshare-cam、waveshare-lcd4b、waveshare-amoled18-v2、stopwatch、none、custom）\", o.board); std::process::exit(2) });",
       "model": "deepseek-chat",
       "updatedAt": "2026-12-02T04:11:15.380Z"
+    },
+    "c731d649e6bed7cc4156445eb0aa0ce95e9477c6eab73abefd412b1c2dc74c97": {
+      "zh": "<dt>与真实芯片对比</dt><dd>控制台差异：除 USB 复位原因和保存的 PC 外完全一致，时间戳除外</dd>",
+      "model": "deepseek-chat",
+      "updatedAt": "2026-12-26T02:28:34.338Z"
     },
     "c98d082a0bc239509992c287c1965f54a7871fb109b38ce65ef0ee9bb0ee1cd4": {
       "zh": "eprintln!(\"  --elf F               为日志、跟踪和性能采样提供符号（可重复）\");",
@@ -238,10 +433,25 @@
       "model": "deepseek-chat",
       "updatedAt": "2026-12-16T12:58:29.762Z"
     },
+    "d23a7760b5d8e6be388d0e691e317102b0d6226a6c6b75de452e3e8c160d2fc6": {
+      "zh": "<div class=\"go\"><a href=\"run.html?wasm&amp;fw=orrery\">开始演奏 →</a><a class=\"src\" href=\"https://github.com/joakimeriksson/esp32\">源码 · GPL-3.0 ↗</a></div></div>",
+      "model": "deepseek-chat",
+      "updatedAt": "2026-12-26T02:28:34.659Z"
+    },
     "d71c04ba692cf2fe5d858fa611cc28d1aa31caac766be48580fff35cedd722a3": {
       "zh": "eprintln!(\"  --flash-mb N, --psram-mb N   内存大小（S3 默认 8 / 2，C3、C6 和经典款 4 / 0，P4 16 / 0，S31 2，mosaico 16 / 16）\");",
       "model": "deepseek-chat",
       "updatedAt": "2026-11-26T04:38:58.913Z"
+    },
+    "de48fb83117a7f079d9faaf90c97e5cb4bdb0d138b78f43f05d56771163f583b": {
+      "zh": "eprintln!(\"                        SPI     SCLK:MOSI:CS:DC:ssd1351|ssd1351-128x96  彩色 OLED\");",
+      "model": "deepseek-chat",
+      "updatedAt": "2026-12-26T02:28:36.646Z"
+    },
+    "de8160dfbfbb6278bfc07d9402cd01d611f3617eb10a43f639dd93463a6aac53": {
+      "zh": "<a class=\"all\" href=\"https://www.youtube.com/watch?v=vBkiN0hoFd4\">观看影片（1 分钟）</a> <a class=\"all\" href=\"https://github.com/mikroverk/esp32sim/releases/tag/v0.5.0\">发布说明</a> <a class=\"all\" href=\"#releases\">发布历史</a>",
+      "model": "deepseek-chat",
+      "updatedAt": "2026-12-26T02:28:34.659Z"
     },
     "e0decef5c76bc0064a39b252bbb0046f0a932dea084c7495e40f93cf796980cd": {
       "zh": "eprintln!(\"  --wifi-sta ssid=…,psk=…   虚拟站点，加入客户机自己的接入点（不是 P4）\");",
@@ -262,6 +472,11 @@
       "zh": "eprintln!(\"                        （乐鑫提供，不在压缩包里：tools/fetch-rom-elfs.sh DIR 可全部下载）\");",
       "model": "deepseek-chat",
       "updatedAt": "2026-11-26T04:38:58.913Z"
+    },
+    "f25847847af69526eab1787ff4d182d219dac703790ef429da2893789f185129": {
+      "zh": "<li><a href=\"https://github.com/mikroverk/esp32sim/blob/main/docs/esp32c5.md\"><b>ESP32-C5：</b>第七款芯片，目前仅支持命令行，且不含射频</a></li>",
+      "model": "deepseek-chat",
+      "updatedAt": "2026-12-26T02:28:34.659Z"
     },
     "f3adbb0b75726f0c45422ee7d026c2df1a117a4c812429b0a3f108e71ccf04de": {
       "zh": "eprintln!(\"  --timeout DUR         经过 DUR 实际时间后结束运行（5s、500ms），状态码 124\");",
