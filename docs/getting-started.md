@@ -27,12 +27,13 @@ How to build esp32sim and run firmware on each chip. For every flag, see the
 | Boots | ROM, bootloader, FreeRTOS, app | ROM, bootloader, FreeRTOS, app | ROM, bootloader, FreeRTOS, app |
 | Boards / displays | ST7735, ST7701S 480x480 + touch, WS2812, camera, audio | none, console only | ST7789 172x320 over SPI+DMA, WS2812, an 802.15.4 energy-detect stand-in |
 | WiFi | virtual AP, WPA2, DHCP/DNS/NTP, NAT to the real network, HTTPS | the same virtual AP and network: scan, WPA2, DHCP, NAT (one station) | the same virtual AP and network: scan, WPA2, DHCP, NAT (one station, legacy rates) |
-| Speed | block interpreter and AArch64 JIT, about 150 to 240 Minsn/s | decoded blocks and the RV32 JIT (AArch64 and WebAssembly; elsewhere the blocks alone): EX265, EX269, EX270 | the same |
+| Speed | block interpreter and the native JIT (AArch64 and x86-64), about 150 to 240 Minsn/s on Apple silicon (x86-64: EX277) | decoded blocks and the RV32 JIT (AArch64 and WebAssembly; elsewhere the blocks alone): EX265, EX269, EX270 | the same |
 | In the browser | yes (WebAssembly) | yes (WebAssembly) | yes (WebAssembly) |
 | Status | mature | draft, see [esp32c3.md](esp32c3.md) | draft, see [esp32c6.md](esp32c6.md) |
 
 The classic ESP32, the ESP32-P4 and the ESP32-S31 have their own sections below and pages:
-[esp32.md](esp32.md), [esp32p4.md](esp32p4.md), [esp32s31.md](esp32s31.md). How each chip is checked against silicon is
+[esp32.md](esp32.md), [esp32p4.md](esp32p4.md), [esp32s31.md](esp32s31.md). The ESP32-C5
+(`esp32sim-c5`, early) has its page: [esp32c5.md](esp32c5.md). How each chip is checked against silicon is
 in [hardware-testing.md](hardware-testing.md).
 
 Most of the SoC is shared. The C3 reuses the S3's UART, USB-Serial/JTAG, systimer, timer groups,
@@ -47,8 +48,8 @@ separate. The crate layout is in [architecture.md](architecture.md).
 cargo build --release
 ```
 
-This builds `esp32sim`, which runs every chip (`--chip s3|c3|c6|esp32`), and the alias binaries
-`esp32sim-c3` and `esp32sim-c6`.
+This builds `esp32sim`, which runs every chip (`--chip esp32|s3|c3|c5|c6|p4|s31`), and the alias binaries
+`esp32sim-c3`, `esp32sim-c5`, `esp32sim-c6`, `esp32sim-p4` and `esp32sim-s31`.
 
 Every run boots from the chip's mask ROM ELF, which is Espressif's and not committed. If you have
 ESP-IDF installed, the S3's ROM is picked up from

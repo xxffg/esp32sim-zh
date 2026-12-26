@@ -12,6 +12,11 @@ It also models the board around the chip: displays, touch, LEDs, buttons, audio,
 
 Try it in your browser, nothing to install: https://mikroverk.github.io/esp32sim/
 
+<p align="center">
+  <a href="https://www.youtube.com/watch?v=vBkiN0hoFd4"><img src="docs/assets/film-0.5.0.webp" alt="Watch the esp32sim 0.5.0 film on YouTube: a Cardputer ADV turning into a wireframe" width="480"></a><br>
+  <a href="https://www.youtube.com/watch?v=vBkiN0hoFd4">Watch the 0.5.0 film (1 min)</a>
+</p>
+
 `--chip esp32 --board ai-thinker-cam --cam-image image.ppm` supplies the AI-Thinker
 ESP32-CAM's OV2640 with a BMP/PPM still image. Capture supports raw RGB565/YUV422
 into internal DRAM at a fixed approximate 10 FPS; the usual JPEG+PSRAM
@@ -21,10 +26,11 @@ CameraWebServer path is unsupported. See the [camera scope and example](docs/esp
 
 | Chip | CPU | Status | Boards |
 | --- | --- | --- | --- |
-| ESP32-S3 | 2 x Xtensa LX7 | mature | Atech 14-port kit, Waveshare Touch-LCD-4B, Touch-AMOLED-1.8, Touch-AMOLED-1.75, ESP32-S3-CAM, M5Stack StopWatch |
+| ESP32-S3 | 2 x Xtensa LX7 | mature | Atech 14-port kit, Waveshare Touch-LCD-4B, Touch-AMOLED-1.8, Touch-AMOLED-1.75, ESP32-S3-CAM, M5Stack StopWatch and Cardputer ADV |
 | ESP32-C3 | RISC-V RV32IMC | draft | console only |
+| ESP32-C5 | RISC-V RV32IMAC (CLIC) | early | Waveshare ESP32-C5-MINI-KIT (its WS2812 and BOOT button); IDF hello_world from the mask ROM ([esp32c5.md](docs/esp32c5.md)) |
 | ESP32-C6 | RISC-V RV32IMAC | draft | Waveshare ESP32-C6-LCD-1.47 (with the 802.15.4 radio), Seeed XIAO ESP32-C6 |
-| ESP32 (classic) | 2 x Xtensa LX6 | early | LilyGO TTGO T-Display, ESP32-2432S028 "Cheap Yellow Display", AI-Thinker ESP32-CAM (raw capture), Ulanzi TC001 |
+| ESP32 (classic) | 2 x Xtensa LX6 | early | Espressif ESP32-WROOM-32, LilyGO TTGO T-Display, ESP32-2432S028 "Cheap Yellow Display", AI-Thinker ESP32-CAM (raw capture), Ulanzi TC001 |
 | ESP32-P4 (rev < 3 and rev ≥ 3) | 2 x RISC-V RV32IMAFC | draft | Waveshare ESP32-P4-WIFI6-Touch-LCD-3.5 (rev ≥ 3); WiFi through an emulated ESP32-C6 co-processor on SDIO (ESP-Hosted) |
 | ESP32-S31 | 2 x RISC-V RV32IMAFC | draft | Espressif ESP-Mosaico (display, touch, WiFi, audio, IMU, keys); IDF v6.1 |
 
@@ -54,6 +60,7 @@ These run on the [demo site](https://mikroverk.github.io/esp32sim/):
   in the page's Network panel.
 - The Seeed Studio XIAO ESP32-C6's user LED and BOOT button.
 - The Scintilla synth on the ESP32-P4 Touch-LCD-3.5, and the P4 reaching WiFi through an ESP32-C6 co-processor.
+- ORRERY, a synthesizer band on the M5Stack Cardputer ADV, played from its 56 keys.
 - A compass on the ESP32-S31 ESP-Mosaico's round AMOLED, with touch, the keys and the motor.
 - MicroPython, and a Schematik Arduino sketch, on a classic ESP32 T-Display.
 
@@ -76,7 +83,7 @@ FW=web/wasm/fw/public                       # demo firmware included in the repo
 ```
 
 This boots the Atech synth firmware, plays a short script, and saves the audio to `out.wav` and
-the display to `tft.png`. Use `esp32sim-c3`, `esp32sim-c6`, `esp32sim-p4`, `esp32sim-s31` or `--chip esp32` for the other chips.
+the display to `tft.png`. Use `esp32sim-c3`, `esp32sim-c5`, `esp32sim-c6`, `esp32sim-p4`, `esp32sim-s31` or `--chip esp32` for the other chips.
 
 [Getting started](docs/getting-started.md) covers the rest: your own ESP-IDF builds, each chip,
 WiFi, scripts, the browser build and debugging.
@@ -118,6 +125,8 @@ Third-party code, data and demo files keep their own licenses:
 - pocket-tank ([mediacutlet/pocket-tank](https://github.com/mediacutlet/pocket-tank), MIT). Its
   bootloader, partition table and app are in `web/wasm/fw/public/` with `pocket-tank-LICENSE.txt`;
   its model is downloaded.
+- ORRERY ([joakimeriksson/esp32](https://github.com/joakimeriksson/esp32), GPL-3.0): its Cardputer ADV
+  build is in `web/wasm/fw/public/` with `orrery-NOTICE.txt`.
 - MicroPython ([micropython.org](https://micropython.org/download/ESP32_GENERIC/), MIT): the
   official ESP32_GENERIC v1.29.0 image used by the T-Display demo, downloaded by
   `tools/fetch-micropython.sh` and not in the repo. The demo's app and filesystem are in

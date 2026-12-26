@@ -24,6 +24,49 @@ pub enum Stop {
     CostModel { core: usize, pc: u32, reason: String },
     /// A timing configuration or lifecycle event was rejected.
     CostModelLifecycle { kind: LifecycleKind, reason: String },
+    /// The host asked for the run to end ([`StopRequest`]): at the end of the scheduling round or
+    /// batch in which it asked. Run again to go on; the run continues as if it had not stopped.
+    Requested,
+}
+
+/// A host's request to end `Machine::run` (`Machine::stop_request`). A board or BLE controller
+/// callback holds a clone and calls [`request`](Self::request) when it records something the host
+/// must act on before the guest runs much further; `run` returns `Stop::Requested` at the end of
+/// the scheduling round or batch in which the request was made; `run_until_cycle` returns
+/// `RunUntil::Requested`. How far a core can run past the event that asked, by its own clock:
+/// - rounds (`run`, `run_until_cycle`, EX133 virtual quanta, EX177 round batches): one quantum,
+///   64 instructions natively and 256 on wasm32, each at one cycle;
+/// - approximate timing, with or without frontiers: one quantum of instructions times the CPI,
+///   plus memory stalls; with frontiers and virtual quanta a core running alone batches up to 4096
+///   instructions (EX139), so a request from a function hook (VHCI's `send_h4`) can land that
+///   late. A device register access ends such a batch before it, so a board's GPIO or UART
+///   callback is not delayed by it;
+/// - a cost model: the priced instruction that made it.
+///
+/// Device time (`cycles`) may stand behind the core at the stop: on the frontier path it has not
+/// yet caught up with the core's batch. A request made between runs ends the next run before it
+/// executes anything. When the run reaches `max_cycles` or the `max_insns` budget at the same
+/// round's end, or resets, that stop is returned first and the request ends the next run (once
+/// `max_cycles` allows one) before it executes anything; [`clear`](Self::clear) withdraws it. The
+/// machine clears the request when it returns for it. A run that is stopped and run again goes on
+/// with the same schedule, instruction for instruction, as one that was not; each console stream
+/// is the same, but the merged console (`console.all`, and stdout with more than one console on)
+/// orders the streams by when they were drained, as any slicing of a run does. `request` releases
+/// and the machine's `take` acquires, so what another thread wrote before `request` is visible to
+/// the host once the run returns for it.
+#[derive(Clone, Default, Debug)]
+pub struct StopRequest(std::sync::Arc<std::sync::atomic::AtomicBool>);
+impl StopRequest {
+    /// Ask the run to end at its next round boundary.
+    pub fn request(&self) { self.0.store(true, std::sync::atomic::Ordering::Release); }
+    /// Whether a request is pending.
+    #[inline]
+    pub fn is_requested(&self) -> bool { self.0.load(std::sync::atomic::Ordering::Relaxed) }
+    /// Whether a request was pending; clears it.
+    #[inline]
+    pub fn take(&self) -> bool { self.is_requested() && self.0.swap(false, std::sync::atomic::Ordering::Acquire) }
+    /// Withdraw a pending request.
+    pub fn clear(&self) { self.0.store(false, std::sync::atomic::Ordering::Relaxed); }
 }
 
 /// Why `Machine::run_until_cycle` returned.
@@ -31,8 +74,12 @@ pub enum Stop {
 pub enum RunUntil {
     /// device time is at (or, by the last instruction, just past) the target cycle
     Reached,
-    /// the bus flagged a host event (`SocBus::take_host_event`): time stands at the instruction that caused it
+    /// the bus flagged a host event (`SocBus::take_host_event`): time stands at the instruction that
+    /// caused it
     Yield,
+    /// a [`StopRequest`] was made in the round that ended here, or before the call; a host event in
+    /// the same round is returned first as `Yield`, and the request then ends the next call at once
+    Requested,
     Stop(Stop),
 }
 
@@ -116,6 +163,13 @@ impl GpioState {
 }
 
 pub trait SocBus: Bus {
+    /// Install the virtual controller's hooks over `elf`'s symbols (`--ble`). Once the ELF is
+    /// accepted, a patch the previous hooks left in the flash is put back
+    /// ([`restore_flash_patch`](Self::restore_flash_patch)): a new app's trampoline may sit
+    /// elsewhere, and its hooks keep no copy of the old one's code. An ELF that is refused changes
+    /// nothing: the old hooks, their patch and its copy stay. Call it before a boot or between a reset
+    /// and the next one, not while a guest runs the old hooks: the trampoline also holds their
+    /// controller task's code.
     fn enable_ble(&mut self, _elf: &crate::elf::Elf) -> Result<(), String> { Err("BLE is unsupported on this chip".into()) }
     fn enable_ble_full(&mut self, _observe: bool) -> Result<(), String> { Err("full BLE requires C3".into()) }
     fn ble_enabled(&self) -> bool { false }
@@ -174,9 +228,10 @@ pub trait SocBus: Bus {
     /// CPU cycles from the current device horizon to the next transition that may wake a core.
     fn next_deadline(&self) -> Option<u64> { None }
     /// How many CPU cycles a machine whose cores all sleep may skip in one step, when that is more
-    /// than `Soc::IDLE_CHUNK`: nonzero only while `next_deadline` bounds every timed change of the
-    /// bus, and no further than it can see. 0 (the default, for a bus nobody has audited) keeps
-    /// the chunk.
+    /// than `Soc::IDLE_CHUNK`: nonzero only while `next_deadline` or the limit itself bounds every
+    /// timed change of the bus, and no further than they can see. The limit bounds what a round does
+    /// when it finds it due, in whole chunks (`esp_periph::whole_chunks_before`, EX283). 0 (the
+    /// default, for a bus nobody has audited) keeps the chunk.
     fn idle_skip_limit(&self) -> u64 { 0 }
     fn irq_dirty(&mut self) -> &mut bool;
     /// Arm or disarm device-register deferral for a multi-quantum run (EX133); clears the flag.
@@ -195,6 +250,11 @@ pub trait SocBus: Bus {
     fn take_host_event(&mut self) -> bool { false }
     fn misc(&mut self) -> &mut Misc;
     fn load_bytes(&mut self, addr: u32, data: &[u8]) -> Result<(), String>;
+    /// Write straight into the flash (a host: image loaders, a test writing a partition). Bytes
+    /// that fall under [`flash_patch`](Self::flash_patch) go into its copy of the guest's bytes,
+    /// not the array: the patch stays in the flash while its hooks are live, and the next reset puts
+    /// the written bytes there, so the next boot runs them. A write over the patch therefore changes
+    /// what the guest gets back, not the code running now; `read_flash` still shows the patch.
     fn write_flash(&mut self, offset: usize, data: &[u8]) -> Result<(), String>;
     /// `len` bytes of flash from `offset`, or `None` when that range is not inside the array.
     /// Reads what the guest's erases and programs left there, not the image the run started with.
@@ -203,8 +263,15 @@ pub trait SocBus: Bus {
     fn flash_len(&self) -> usize;
     /// Bytes the emulator itself wrote over the guest's flash, as the guest had them: (offset,
     /// original). `--ble` puts its VHCI trampoline over the controller init in a flash-mapped app;
-    /// a saved image ([`crate::flash::guest_image`]) puts the guest's bytes back.
+    /// a saved image ([`crate::flash::guest_image`]) puts the guest's bytes back. A reset puts them
+    /// back in the flash, and the hooks install the patch again when the guest reaches them.
     fn flash_patch(&self) -> Option<(usize, &[u8])> { None }
+    /// Put the guest's bytes under [`flash_patch`](Self::flash_patch) back in the flash now, as a
+    /// reset does, and forget the copy. For a host that starts another app without a reset
+    /// (`enable_ble` already does it before it installs new hooks). The hooks stay: one the guest
+    /// reaches again patches the flash again. A guest still running the patched code runs its own
+    /// from then on, so call it between apps, not under a running controller.
+    fn restore_flash_patch(&mut self) {}
     /// Map and copy the app image at flash `app_off` as the bootloader would; returns the entry point.
     fn boot_app(&mut self, app_off: usize) -> Result<u32, String>;
     /// Where each core was when a chip reset took effect, just before `reboot` (a chip that records
@@ -240,10 +307,19 @@ pub trait SocBus: Bus {
     fn set_touch_input(&mut self, _pin: u8, _touched: bool) {}
     /// True for a GPIO with a capacitive touch pad; the script rejects `touchpad` elsewhere.
     fn has_touch_pad(&self, _pin: u8) -> bool { false }
+    /// Deliver host keypad input at the bus's current time horizon.
+    fn keypad_input(&mut self, key: u8, down: bool) {
+        let cycle = self.cycles();
+        self.board().keypad_at(cycle, key, down);
+    }
     /// Deliver host touch at the bus's current time horizon.
     fn touch_input(&mut self, x: u16, y: u16, down: bool) { self.board().touch(x, y, down); }
     /// Deliver one of several host contacts (`BoardModel::touch_contact`); contact 0 is `touch_input`.
     fn touch_contact_input(&mut self, id: u8, x: u16, y: u16, down: bool) { if id == 0 { self.touch_input(x, y, down); } }
+    /// Deliver a host power input (battery, USB power, power key) to the board at the bus's
+    /// current cycle. Returns false if the board has no such input. A deadline the board sets
+    /// for it is read at the bus's next tick, so it must not be nearer than that.
+    fn power_input(&mut self, input: crate::board::PowerInput) -> bool { let cycle = self.cycles(); self.board().power_input(cycle, input) }
     fn gpio_input(&self) -> u64;
     /// GPIO latch, enable and IO_MUX pulls. None for an unavailable pin or unsupported chip.
     /// Pulls describe the programmed bits; they do not change the input level.

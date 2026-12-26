@@ -390,6 +390,68 @@ mod tests {
     }
 
     #[test]
+    fn host_writes_under_the_trampoline_survive_a_reboot_and_enable_puts_the_code_back() {
+        use esp_soc::SocBus as _;
+        let (mut bus, symbols) = fixture();
+        let init = crate::bus::IBUS_LOW;
+        let slot = ((init & 0x1ff_ffff) >> 16) as usize;
+        let moved = |at: u32| -> HashMap<String, u32> {
+            symbols.iter().map(|(name, &address)| (name.clone(), if address >= BASE { address - BASE + at } else { address })).collect()
+        };
+        let mut elf = esp_soc::elf::Elf { by_name: moved(init), ..Default::default() };
+        elf.symbol_sizes.insert("esp_bt_controller_init".into(), 0x400);
+        bus.enable_ble(&elf).unwrap();
+        bus.mmu[slot] = 0;
+        // A second app's controller init past this one's trampoline.
+        const NEXT: usize = 0x800;
+        let mut code: Vec<u8> = (0..NEXT + INIT as usize + CODE.len() + 8).map(|i| i as u8).collect();
+        for at in [0, NEXT] { code[at..at + 3].copy_from_slice(&[0x36, 0x41, 0]); }
+        let version = |bus: &mut SocBus, pc: u32| { let page = emu_core::Bus::code_page(bus, pc) as usize; emu_core::Bus::page_versions(bus)[page] };
+        bus.write_flash(0, &code).unwrap();
+        let mut guest = bus.flash.to_vec();
+        install(&mut bus).unwrap();
+        let (off, len) = bus.flash_patch().map(|(off, bytes)| (off, bytes.len())).unwrap();
+        let patch = bus.flash[off..off + len].to_vec();
+        assert_ne!(&patch[..], &guest[off..off + len]);
+        let written = vec![0x5a; len + 2];
+        let before = version(&mut bus, init);
+        bus.write_flash(off - 1, &written).unwrap();
+        assert_ne!(version(&mut bus, init), before, "the bytes around the trampoline are decoded again");
+        guest[off - 1..off + len + 1].fill(0x5a);
+        assert_eq!(&bus.flash[off..off + len], &patch[..], "the hooks are live: the trampoline stays");
+        assert_eq!((bus.flash[off - 1], bus.flash[off + len]), (0x5a, 0x5a));
+        assert_eq!(bus.flash_patch(), Some((off, &written[1..1 + len])));
+        assert_eq!(bus.ble.original_flash.as_ref().map(|(_, bytes)| &bytes[..]), Some(&written[1..1 + len]), "the public field is the same copy");
+        bus.reboot([0; 6]);
+        assert_eq!(&bus.flash[..], &guest[..], "a reset puts the host's bytes under the trampoline in");
+        bus.mmu[slot] = 0;
+        install(&mut bus).unwrap();
+        assert_eq!(bus.flash_patch(), Some((off, &written[1..1 + len])));
+        // Another app, its controller init past the trampoline: the old trampoline goes first.
+        let mut elf = esp_soc::elf::Elf { by_name: moved(init + NEXT as u32), ..Default::default() };
+        elf.symbol_sizes.insert("esp_bt_controller_init".into(), 0x400);
+        // Refused first (a missing symbol): that changes nothing.
+        let state = |bus: &mut SocBus| (bus.flash.to_vec(), bus.flash_patch().map(|(at, bytes)| (at, bytes.to_vec())), bus.ble.hooks.clone(), version(bus, init));
+        let before = state(&mut bus);
+        let mut refused = esp_soc::elf::Elf { by_name: elf.by_name.clone(), symbol_sizes: elf.symbol_sizes.clone(), ..Default::default() };
+        refused.by_name.remove("vTaskDelay");
+        assert!(bus.enable_ble(&refused).unwrap_err().contains("vTaskDelay"));
+        assert!(state(&mut bus) == before, "a refused ELF leaves the trampoline, its copy, the hooks and the decoded code");
+        bus.enable_ble(&elf).unwrap();
+        assert_eq!(&bus.flash[..], &guest[..], "no trampoline is left");
+        assert_eq!(bus.flash_patch(), None);
+        install(&mut bus).unwrap();
+        assert_eq!(bus.flash_patch().map(|(at, bytes)| (at, bytes.to_vec())), Some((off + NEXT, guest[off + NEXT..off + NEXT + len].to_vec())));
+        let next = init + NEXT as u32 + 4;
+        let before = version(&mut bus, next);
+        bus.restore_flash_patch();
+        assert_eq!(&bus.flash[..], &guest[..]);
+        assert_ne!(version(&mut bus, next), before, "the guest's code is decoded again");
+        let before = version(&mut bus, next);
+        bus.restore_flash_patch();
+        assert_eq!(version(&mut bus, next), before, "nothing to put back, nothing to decode again");
+    }
+    #[test]
     fn reboot_restores_controller_flash_even_after_mmu_mapping_changes() {
         let (mut bus, symbols) = fixture();
         let init = crate::bus::IBUS_LOW;
@@ -494,5 +556,86 @@ mod tests {
         assert!(bus.ble.enable(&symbols, required - 1, &SocBus::abi()).is_err());
         assert!(bus.ble.enable(&symbols, 0, &SocBus::abi()).is_err());
         assert!(bus.ble.enable(&symbols, required, &SocBus::abi()).is_ok());
+    }
+
+    const DATA: u32 = 0x3fca_0000;
+    /// `j .`
+    const LOOP: u32 = BASE + 0x900;
+    const SPIN: [u8; 3] = [0x06, 0xff, 0xff];
+
+    /// Notes the cycle of each packet the guest's host sends and, given a handle, asks the run to
+    /// stop there, as a host that forwards the packets does (`Machine::stop_request`).
+    struct StopOnSend { now: u64, sent: std::rc::Rc<std::cell::RefCell<Vec<u64>>>, stop: Option<esp_soc::StopRequest> }
+    impl esp_soc::ble::HciController for StopOnSend {
+        fn send_h4(&mut self, _packet: &[u8]) { self.sent.borrow_mut().push(self.now); if let Some(stop) = &self.stop { stop.request(); } }
+        fn poll_h4(&mut self) -> Option<Vec<u8>> { None }
+        fn reset(&mut self) {}
+        fn advance_to(&mut self, cycles: u64) { self.now = cycles; }
+        fn next_deadline(&self) -> Option<u64> { None }
+    }
+
+    /// `send_h4` asks for a stop: `run` returns at the end of the round in which the guest's host
+    /// sent the packet, the packet keeps its cycle, and the run goes on as one never stopped.
+    #[test]
+    fn a_controller_that_asks_ends_the_run_in_the_round_the_guest_sent() {
+        // EX133 virtual quanta as well (wasm32's default; natively with ESP32SIM_VQ_NATIVE and the
+        // interpreter): the hook runs inside a multi-quantum run, which a request cuts at its round.
+        // With frontiers the hook runs inside a batch, whose rest the core runs before the stop: one
+        // quantum, or with virtual quanta EX139's solo batch of up to 4096 instructions.
+        for (vq, frontiers, bound) in [(1, false, 64), (1024, false, 64), (1, true, 64), (1024, true, 4096)] {
+            if vq > 1 { std::env::set_var("ESP32SIM_VQ_NATIVE", "1"); }
+            let run = |ask: bool| {
+                let (mut bus, symbols) = fixture();
+                bus.ble.status = 2;
+                bus.load_bytes(DATA, &[1, 3, 12, 0]).unwrap();
+                bus.load_bytes(LOOP, &SPIN).unwrap();
+                let mut m = crate::soc::Machine::new([0; 6], bus);
+                m.console.capture = true;
+                m.vq_max = vq;
+                if vq > 1 { for core in &mut m.cores { core.set_jit(false); } }
+                if frontiers { m.set_approximate_jit_timing(1, 64).unwrap(); m.set_approximate_jit_frontiers(true).unwrap(); }
+                let sent = std::rc::Rc::default();
+                let stop = ask.then(|| m.stop_request());
+                m.bus.ble.session.controller = Box::new(StopOnSend { now: 0, sent: std::rc::Rc::clone(&sent), stop });
+                // a few rounds first, so that the call is not the run's first dispatch (on the S3 a
+                // multi-quantum run starts once the bus has a deadline)
+                m.cores[0].set_pc(LOOP);
+                m.max_cycles = 4 * m.quantum;
+                assert!(matches!(m.run(u64::MAX), esp_soc::Stop::Halted));
+                let mut cpu = caller(symbols["esp_vhci_host_send_packet"], DATA);
+                cpu.set_ar(11, 4);
+                cpu.set_ar(8, (2 << 30) | (LOOP & 0x3fff_ffff));
+                cpu.ccount = m.cores[0].ccount;
+                m.cores[0] = cpu;
+                m.max_cycles = esp_soc::SocBus::cycles(&m.bus) + 64 * m.quantum;
+                let mut stops = Vec::new();
+                loop {
+                    match m.run(u64::MAX) {
+                        esp_soc::Stop::Requested => {
+                            let (now, at) = (esp_soc::SocBus::cycles(&m.bus), *sent.borrow().last().expect("a stop with no packet"));
+                            assert!(now >= at, "sent at {at}, stopped at {now}");
+                            // how far the core ran past the packet: device time, or its own clock
+                            // where it runs ahead of device time (frontier batches)
+                            let ran = u64::from(m.cores[0].ccount).max(esp_soc::SocBus::cpu_cycles_for_bus(&m.bus, now));
+                            stops.push(ran - esp_soc::SocBus::cpu_cycles_for_bus(&m.bus, at));
+                        }
+                        esp_soc::Stop::Halted => break,
+                        s => panic!("{s:?}"),
+                    }
+                }
+                if vq > 1 && !frontiers { assert!(m.vq_stats[0] > 0, "no virtual quanta ran"); }
+                (stops, sent.take(), bound, esp_soc::SocBus::cycles(&m.bus), m.cores[0].insn_count(), m.cores[0].pc())
+            };
+            let (none, free, _, cycles, insns, pc) = run(false);
+            let (stops, sent, round, cycles2, insns2, pc2) = run(true);
+            assert!(none.is_empty());
+            assert_eq!(sent.len(), 1, "the guest sent one packet");
+            assert_eq!(sent, free, "at the same cycle");
+            assert_eq!(stops.len(), 1);
+            println!("vq {vq}, frontiers {frontiers}: the core ran {} CPU cycles past the packet", stops[0]);
+            assert!(stops[0] <= round, "vq {vq}, frontiers {frontiers}: the core ran {} CPU cycles past the packet, more than {round}", stops[0]);
+            assert_eq!((cycles2, insns2, pc2), (cycles, insns, pc), "the stopped run is the same run");
+        }
+        std::env::remove_var("ESP32SIM_VQ_NATIVE");
     }
 }

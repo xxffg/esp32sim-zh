@@ -241,6 +241,67 @@ mod tests {
         assert!(!bus.ble.hooks.is_empty());
     }
     #[test]
+    fn host_writes_under_the_trampoline_survive_a_reboot_and_enable_puts_the_code_back() {
+        use esp_soc::SocBus as _;
+        let (mut bus, symbols) = fixture();
+        let init = crate::bus::IBUS_LOW;
+        let moved = |at: u32| -> HashMap<String, u32> {
+            symbols.iter().map(|(name, &address)| (name.clone(), if address >= BASE { address - BASE + at } else { address })).collect()
+        };
+        let mut elf = esp_soc::elf::Elf { by_name: moved(init), ..Default::default() };
+        elf.symbol_sizes.insert("esp_bt_controller_init".into(), 0x400);
+        bus.enable_ble(&elf).unwrap();
+        bus.mmu[0] = 0;
+        // A second app's controller init past this one's trampoline.
+        const NEXT: usize = 0x800;
+        let mut code: Vec<u8> = (0..NEXT + INIT as usize + CODE.len() + 8).map(|i| i as u8).collect();
+        for at in [0, NEXT] { code[at..at + 2].copy_from_slice(&[0x82, 0x80]); }
+        let version = |bus: &mut SocBus, pc: u32| { let page = emu_core::Bus::code_page(bus, pc) as usize; emu_core::Bus::page_versions(bus)[page] };
+        bus.write_flash(0, &code).unwrap();
+        let mut guest = bus.flash.to_vec();
+        install(&mut bus).unwrap();
+        let (off, len) = bus.flash_patch().map(|(off, bytes)| (off, bytes.len())).unwrap();
+        let patch = bus.flash[off..off + len].to_vec();
+        assert_ne!(&patch[..], &guest[off..off + len]);
+        let written = vec![0x5a; len + 2];
+        let before = version(&mut bus, init);
+        bus.write_flash(off - 1, &written).unwrap();
+        assert_ne!(version(&mut bus, init), before, "the bytes around the trampoline are decoded again");
+        guest[off - 1..off + len + 1].fill(0x5a);
+        assert_eq!(&bus.flash[off..off + len], &patch[..], "the hooks are live: the trampoline stays");
+        assert_eq!((bus.flash[off - 1], bus.flash[off + len]), (0x5a, 0x5a));
+        assert_eq!(bus.flash_patch(), Some((off, &written[1..1 + len])));
+        assert_eq!(bus.ble.original_flash.as_ref().map(|(_, bytes)| &bytes[..]), Some(&written[1..1 + len]), "the public field is the same copy");
+        bus.reboot([0; 6]);
+        assert_eq!(&bus.flash[..], &guest[..], "a reset puts the host's bytes under the trampoline in");
+        bus.mmu[0] = 0;
+        install(&mut bus).unwrap();
+        assert_eq!(bus.flash_patch(), Some((off, &written[1..1 + len])));
+        // Another app, its controller init past the trampoline: the old trampoline goes first.
+        let mut elf = esp_soc::elf::Elf { by_name: moved(init + NEXT as u32), ..Default::default() };
+        elf.symbol_sizes.insert("esp_bt_controller_init".into(), 0x400);
+        // Refused first (a missing symbol): that changes nothing.
+        let state = |bus: &mut SocBus| (bus.flash.to_vec(), bus.flash_patch().map(|(at, bytes)| (at, bytes.to_vec())), bus.ble.hooks.clone(), version(bus, init));
+        let before = state(&mut bus);
+        let mut refused = esp_soc::elf::Elf { by_name: elf.by_name.clone(), symbol_sizes: elf.symbol_sizes.clone(), ..Default::default() };
+        refused.by_name.remove("vTaskDelay");
+        assert!(bus.enable_ble(&refused).unwrap_err().contains("vTaskDelay"));
+        assert!(state(&mut bus) == before, "a refused ELF leaves the trampoline, its copy, the hooks and the decoded code");
+        bus.enable_ble(&elf).unwrap();
+        assert_eq!(&bus.flash[..], &guest[..], "no trampoline is left");
+        assert_eq!(bus.flash_patch(), None);
+        install(&mut bus).unwrap();
+        assert_eq!(bus.flash_patch().map(|(at, bytes)| (at, bytes.to_vec())), Some((off + NEXT, guest[off + NEXT..off + NEXT + len].to_vec())));
+        let next = init + NEXT as u32 + 4;
+        let before = version(&mut bus, next);
+        bus.restore_flash_patch();
+        assert_eq!(&bus.flash[..], &guest[..]);
+        assert_ne!(version(&mut bus, next), before, "the guest's code is decoded again");
+        let before = version(&mut bus, next);
+        bus.restore_flash_patch();
+        assert_eq!(version(&mut bus, next), before, "nothing to put back, nothing to decode again");
+    }
+    #[test]
     fn vhci_send_cap_rejects_readable_oversized_packet() {
         let (mut bus, symbols) = fixture();
         bus.ble.status = 2;
@@ -266,5 +327,69 @@ mod tests {
         assert!(bus.ble.enable(&symbols, required - 1, &SocBus::abi()).is_err());
         assert!(bus.ble.enable(&symbols, 0, &SocBus::abi()).is_err());
         assert!(bus.ble.enable(&symbols, required, &SocBus::abi()).is_ok());
+    }
+
+    const DATA: u32 = 0x3fca_0000;
+    /// `j .`
+    const LOOP: u32 = BASE + 0x800;
+    const SPIN: [u8; 2] = [0x01, 0xa0];
+
+    /// Notes the cycle of each packet the guest's host sends and, given a handle, asks the run to
+    /// stop there, as a host that forwards the packets does (`Machine::stop_request`).
+    struct StopOnSend { now: u64, sent: std::rc::Rc<std::cell::RefCell<Vec<u64>>>, stop: Option<esp_soc::StopRequest> }
+    impl esp_soc::ble::HciController for StopOnSend {
+        fn send_h4(&mut self, _packet: &[u8]) { self.sent.borrow_mut().push(self.now); if let Some(stop) = &self.stop { stop.request(); } }
+        fn poll_h4(&mut self) -> Option<Vec<u8>> { None }
+        fn reset(&mut self) {}
+        fn advance_to(&mut self, cycles: u64) { self.now = cycles; }
+        fn next_deadline(&self) -> Option<u64> { None }
+    }
+
+    /// `send_h4` asks for a stop: `run` returns at the end of the round in which the guest's host
+    /// sent the packet, the packet keeps its cycle, and the run goes on as one never stopped.
+    #[test]
+    fn a_controller_that_asks_ends_the_run_in_the_round_the_guest_sent() {
+        let run = |ask: bool| {
+            let (mut bus, symbols) = fixture();
+            bus.ble.status = 2;
+            bus.load_bytes(DATA, &[1, 3, 12, 0]).unwrap();
+            bus.load_bytes(LOOP, &SPIN).unwrap();
+            let mut m = crate::soc::Machine::new([0; 6], bus);
+            m.console.capture = true;
+            let sent = std::rc::Rc::default();
+            let stop = ask.then(|| m.stop_request());
+            m.bus.ble.session.controller = Box::new(StopOnSend { now: 0, sent: std::rc::Rc::clone(&sent), stop });
+            // a few rounds first, so that the call is not the run's first dispatch (on the S3 a
+            // multi-quantum run starts once the bus has a deadline)
+            m.cores[0].set_pc(LOOP);
+            m.max_cycles = 4 * m.quantum;
+            assert!(matches!(m.run(u64::MAX), esp_soc::Stop::Halted));
+            let mut cpu = caller(symbols["esp_vhci_host_send_packet"], DATA);
+            cpu.x[11] = 4;
+            cpu.x[1] = LOOP;
+            m.cores[0] = cpu;
+            m.max_cycles = esp_soc::SocBus::cycles(&m.bus) + 64 * m.quantum;
+            let mut stops = Vec::new();
+            loop {
+                match m.run(u64::MAX) {
+                    esp_soc::Stop::Requested => {
+                        let (now, at) = (esp_soc::SocBus::cycles(&m.bus), *sent.borrow().last().expect("a stop with no packet"));
+                        assert!(now >= at, "sent at {at}, stopped at {now}");
+                        stops.push(esp_soc::SocBus::cpu_cycles_for_bus(&m.bus, now - at));
+                    }
+                    esp_soc::Stop::Halted => break,
+                    s => panic!("{s:?}"),
+                }
+            }
+            (stops, sent.take(), m.quantum, esp_soc::SocBus::cycles(&m.bus), m.cores[0].insn_count(), m.cores[0].pc())
+        };
+        let (none, free, _, cycles, insns, pc) = run(false);
+        let (stops, sent, round, cycles2, insns2, pc2) = run(true);
+        assert!(none.is_empty());
+        assert_eq!(sent.len(), 1, "the guest sent one packet");
+        assert_eq!(sent, free, "at the same cycle");
+        assert_eq!(stops.len(), 1);
+        assert!(stops[0] <= round, "stopped {} CPU cycles after the packet, more than one round", stops[0]);
+        assert_eq!((cycles2, insns2, pc2), (cycles, insns, pc), "the stopped run is the same run");
     }
 }

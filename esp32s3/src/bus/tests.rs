@@ -618,6 +618,115 @@ fn short_ms_dlen_retires_an_overlong_eof_descriptor() {
 }
 
 #[test]
+fn spi2_dma_tx_fifo_keeps_snapshot_and_respects_eof_mode() {
+    for eof_on_pop in [false, true] {
+        let mut bus = dma_bus();
+        let events = Arc::new(Mutex::new(Vec::new()));
+        bus.board = Box::new(ProbeBoard { events: events.clone() });
+        bus.write32(GDMA + 0x60, (1 << 2) | (u32::from(eof_on_pop) << 3)).unwrap();
+        let data = FIRST_DESC + 16;
+        bus.write32(data, 0x4433_2211).unwrap();
+        bus.write32(data + 4, 0x8877_6655).unwrap();
+        m2m_desc(&mut bus, FIRST_DESC, 8 | (8 << 12) | (1 << 30) | (1 << 31), data, 0);
+
+        start_dma(&mut bus, 32);
+
+        assert_eq!(bus.read32(FIRST_DESC).unwrap() >> 31, 0, "owner returned after prefetch");
+        assert_eq!(bus.read32(GDMA + 0x68).unwrap(), if eof_on_pop { 0x01 } else { 0x0b });
+        assert_eq!(bus.read32(GDMA + 0x88).unwrap(), FIRST_DESC);
+        bus.write32(data + 4, 0xdead_beef).unwrap();
+        bus.write32(GDMA + 0x74, u32::MAX).unwrap();
+
+        start_dma(&mut bus, 32);
+
+        assert_eq!(*events.lock().unwrap(), ["spi:2:[11, 22, 33, 44]:0", "spi:2:[55, 66, 77, 88]:0"]);
+        assert_eq!(bus.read32(GDMA + 0x68).unwrap(), if eof_on_pop { 0x0a } else { 0 });
+    }
+}
+
+#[test]
+fn spi2_dma_tx_fifo_is_discarded_on_out_reset_or_peripheral_rebind() {
+    for rebind in [false, true] {
+        let mut bus = dma_bus();
+        let events = Arc::new(Mutex::new(Vec::new()));
+        bus.board = Box::new(ProbeBoard { events: events.clone() });
+        let data = FIRST_DESC + 16;
+        bus.write32(data, 0x4433_2211).unwrap();
+        m2m_desc(&mut bus, FIRST_DESC, 4 | (4 << 12) | (1 << 30) | (1 << 31), data, 0);
+        bus.write32(GDMA + 0x60, 1 << 3).unwrap();
+        start_dma(&mut bus, 16);
+        bus.write32(GDMA + 0x74, u32::MAX).unwrap();
+
+        if rebind {
+            bus.write32(GDMA + 0xa8, 1).unwrap();
+            bus.write32(GDMA + 0xa8, 0).unwrap();
+        } else {
+            bus.write32(GDMA + 0x60, (1 << 3) | 1).unwrap();
+        }
+        start_dma(&mut bus, 16);
+
+        assert_eq!(*events.lock().unwrap(), ["spi:2:[11, 22]:0"]);
+        assert_eq!(bus.read32(GDMA + 0x68).unwrap(), 0, "discarded bytes cannot raise EOF");
+    }
+}
+
+#[test]
+fn spi2_dma_outlink_start_keeps_fifo_ahead_of_new_descriptor() {
+    const SECOND_DESC: u32 = FIRST_DESC + 32;
+    let mut bus = dma_bus();
+    let events = Arc::new(Mutex::new(Vec::new()));
+    bus.board = Box::new(ProbeBoard { events: events.clone() });
+    bus.write32(GDMA + 0x60, (1 << 3) | (1 << 2)).unwrap();
+    for (desc, word) in [(FIRST_DESC, 0x4433_2211), (SECOND_DESC, 0x8877_6655)] {
+        bus.write32(desc + 16, word).unwrap();
+        m2m_desc(&mut bus, desc, 4 | (4 << 12) | (1 << 30) | (1 << 31), desc + 16, 0);
+    }
+
+    start_dma(&mut bus, 16);
+    bus.write32(GDMA + 0x74, u32::MAX).unwrap();
+    bus.write32(GDMA + 0x80, (1 << 21) | (SECOND_DESC & 0xf_ffff)).unwrap();
+    start_dma(&mut bus, 16);
+
+    assert_eq!(*events.lock().unwrap(), ["spi:2:[11, 22]:0", "spi:2:[33, 44]:0"]);
+    assert_eq!(bus.read32(GDMA + 0x68).unwrap(), 0x0a);
+    assert_eq!(bus.read32(GDMA + 0x88).unwrap(), FIRST_DESC);
+    assert_eq!(bus.read32(SECOND_DESC).unwrap() >> 31, 1, "new descriptor has not been read");
+
+    bus.write32(GDMA + 0x74, u32::MAX).unwrap();
+    start_dma(&mut bus, 32);
+
+    assert_eq!(events.lock().unwrap().last().map(String::as_str), Some("spi:2:[55, 66, 77, 88]:0"));
+    assert_eq!(bus.read32(GDMA + 0x68).unwrap(), 0x0b);
+    assert_eq!(bus.read32(GDMA + 0x88).unwrap(), SECOND_DESC);
+}
+
+#[test]
+fn spi2_dma_tx_transfer_larger_than_fifo_preserves_byte_order() {
+    const LEN: u32 = 400;
+    let mut bus = dma_bus();
+    let events = Arc::new(Mutex::new(Vec::new()));
+    bus.board = Box::new(ProbeBoard { events: events.clone() });
+    let data = FIRST_DESC + 16;
+    let bytes: Vec<_> = (0..LEN).map(|i| (i % 251) as u8).collect();
+    for (offset, &byte) in bytes.iter().enumerate() {
+        bus.write8(data + offset as u32, byte).unwrap();
+    }
+    m2m_desc(&mut bus, FIRST_DESC, LEN | (LEN << 12) | (1 << 30) | (1 << 31), data, 0);
+    bus.write32(GDMA + 0x60, (1 << 3) | (1 << 2)).unwrap();
+
+    let mut offset = 0;
+    for (count, raw) in [(4, 0), (200, 0), (196, 0x0b)] {
+        start_dma(&mut bus, count as u32 * 8);
+        let expected = format!("spi:2:{:02x?}:0", &bytes[offset..offset + count]);
+        assert_eq!(events.lock().unwrap().last(), Some(&expected));
+        offset += count;
+        assert_eq!(bus.read32(GDMA + 0x68).unwrap(), raw);
+        bus.write32(GDMA + 0x74, u32::MAX).unwrap();
+    }
+    assert_eq!(events.lock().unwrap().len(), 3);
+}
+
+#[test]
 fn narrow_mmio_writes_are_rejected_without_device_or_time_side_effects() {
     const USB: u32 = 0x6003_8000;
     let mut bus = SocBus::new(1024, 1024, [0; 6]);
@@ -751,15 +860,17 @@ fn deferred_extension_bases_include_preoffset_boundary_crossings() {
 fn quiet_backstop_keeps_the_original_cadence_for_active_devices() {
     type Activation = (&'static str, fn(&mut Peripherals));
     let cases: &[Activation] = &[
-        ("i2s0", |p| p.i2s0.write(0x24, 1 << 2)),
-        ("i2s1", |p| p.i2s1.write(0x24, 1 << 2)),
+        ("i2s0-rx", |p| p.i2s0.write(0x20, 1 << 2)),
+        ("i2s1-rx", |p| p.i2s1.write(0x20, 1 << 2)),
+        ("i2s0-duplex", |p| { p.i2s0.write(0x24, 1 << 2); p.i2s0.write(0x20, 1 << 2); }),
+        ("gdma-out-other", |p| { p.i2s0.write(0x24, 1 << 2); p.gdma.out[0].peri_sel = 0; p.gdma.out[0].running = true; }),
         ("camera", |p| { p.lcd_cam.set_clock_enabled(true); p.lcd_cam.write(0x04, 1 << 29); p.lcd_cam.write(0x08, 1 << 29); }),
         ("camera-vsync", |p| { p.lcd_cam.set_clock_enabled(true); p.lcd_cam.write(0x04, 1 << 29); p.lcd_cam.write(0x64, 1 << 2); }),
         ("lcd", |p| { p.lcd_cam.lcd_user |= 1 << 27; p.lcd_cam.lcd_ctrl |= 1 << 31; }),
         ("gdma-out", |p| p.gdma.out[0].running = true),
         ("wifi-tx", |p| p.wifi.tx_pending.push((0, 0))),
         ("wifi-ap", |p| p.wifi.link.attach(Some(crate::wifi::VirtualAp::new(crate::wifi::ApConfig {
-            ssid: "test".into(), bssid: [0; 6], channel: 1, psk: None, epoch_s: None,
+            ssid: "test".into(), bssid: [0; 6], channel: 1, psk: None, epoch_s: None, sta_ip: None,
         }, false)), None)),
         ("network", |p| p.wifi.link.attach(None, Some(crate::net::VirtualNet::new(false)))),
         ("aes", |p| p.aes.dma_pending = true),
@@ -792,6 +903,28 @@ fn quiet_backstop_keeps_the_original_cadence_for_active_devices() {
     assert_eq!(bus.tick_budget, MAX_TICK_DEFER);
     bus.write32(0x6003_8010, 0).unwrap();
     assert_eq!(bus.tick_budget, QUIET_TICK_DEFER);
+}
+
+/// A controller that only transmits is flushed at its next frame, not polled: no frame is due a
+/// cycle before the budget ends and exactly one is at its end, from any phase.
+#[test]
+fn i2s_tx_sleeps_until_its_next_frame() {
+    for port in 0..2usize {
+        let mut bus = SocBus::new(1024, 1024, [0; 6]);
+        { let i2s = if port == 0 { &mut bus.periph.i2s0 } else { &mut bus.periph.i2s1 }; i2s.write(0x24, 1 << 2); }
+        bus.periph.gdma.out[2].peri_sel = 3 + port as u32;
+        bus.periph.gdma.out[2].running = true;
+        for phase in [0u64, 1, 777, 5000] {
+            let i2s = if port == 0 { &mut bus.periph.i2s0 } else { &mut bus.periph.i2s1 };
+            i2s.frames_due(phase);
+            let frame = i2s.tx_deadline().unwrap();
+            assert!(frame > u64::from(MAX_TICK_DEFER) || phase == 5000, "a frame at {} Hz is longer than the backstop", i2s.sample_rate);
+            bus.refresh_tick_budget();
+            assert_eq!(u64::from(bus.tick_budget), frame.min(u64::from(QUIET_TICK_DEFER)), "port {port}, phase {phase}");
+            let i2s = if port == 0 { &mut bus.periph.i2s0 } else { &mut bus.periph.i2s1 };
+            assert_eq!((i2s.frames_due(frame - 1), i2s.frames_due(1)), (0, 1), "port {port}, phase {phase}");
+        }
+    }
 }
 
 #[test]
@@ -866,7 +999,7 @@ fn periodic_tick_notifies_wifi_tx_and_air_rx() {
 
     let mut bus = SocBus::new(1024, 1024, [0; 6]);
     bus.periph.wifi.link.attach(Some(crate::wifi::VirtualAp::new(crate::wifi::ApConfig {
-        ssid: "test".into(), bssid: [2, 0, 0, 0, 0, 1], channel: 1, psk: None, epoch_s: None,
+        ssid: "test".into(), bssid: [2, 0, 0, 0, 0, 1], channel: 1, psk: None, epoch_s: None, sta_ip: None,
     }, false)), None);
     bus.periph.wifi.link.ap_mut().unwrap().queue.push(crate::wifi::AirFrame { at_us: 0, frame: vec![0; 24] });
     bus.periph.wifi.rx_next = FIRST_DESC & 0xfffff;
@@ -884,7 +1017,7 @@ fn periodic_tick_notifies_wifi_tx_and_air_rx() {
 fn wifi_bus_with_air_frames(frames: &[u8]) -> SocBus {
     let mut bus = SocBus::new(1024, 1024, [0; 6]);
     bus.periph.wifi.link.attach(Some(crate::wifi::VirtualAp::new(crate::wifi::ApConfig {
-        ssid: "test".into(), bssid: [2, 0, 0, 0, 0, 1], channel: 1, psk: None, epoch_s: None,
+        ssid: "test".into(), bssid: [2, 0, 0, 0, 0, 1], channel: 1, psk: None, epoch_s: None, sta_ip: None,
     }, false)), None);
     for &marker in frames {
         bus.periph.wifi.link.ap_mut().unwrap().queue.push(crate::wifi::AirFrame { at_us: 0, frame: vec![marker; 24] });
@@ -1760,6 +1893,15 @@ fn spi3_routes_come_from_its_matrix_signals() {
     let pins = bus.periph.spi3_pins();
     assert_eq!((pins.sclk, pins.mosi, pins.miso, pins.cs), (1 << 6, 1 << 5, Some(4), 1 << 7));
     assert_eq!(bus.periph.spi2_pins().sclk, 0, "SPI2 is routed nowhere");
+    bus.write32(0x6000_4154 + 4 * 68, 0x80 | 5).unwrap();               // SPI3_D from GPIO5
+    bus.write32(SPI3 + 0x10, (1 << 28) | (1 << 17)).unwrap();           // RX only, three-wire SIO
+    let pins = bus.periph.spi3_pins();
+    assert_eq!((pins.mosi, pins.miso), (0, Some(5)), "SIO receives on D even in an RX-only phase");
+    bus.write32(SPI3 + 0x10, (1 << 27) | (1 << 28) | (1 << 17) | 1).unwrap(); // DOUTDIN selects full duplex
+    assert_eq!(bus.periph.spi3_pins().miso, Some(4), "DOUTDIN keeps the full-duplex Q input");
+    bus.write32(SPI3 + 0x10, (1 << 28) | (1 << 17)).unwrap();
+    bus.write32(0x6000_9004 + 4 * 5, 1 << 12).unwrap();               // disable the D input
+    assert_eq!(bus.periph.spi3_pins().miso, None, "the Q input does not feed an SIO read");
 }
 
 /// A descriptor fault on SPI3's DMA is recorded in `spi3_dma_fault` and cleared by the next USR
@@ -1975,4 +2117,25 @@ fn gpspi_rx_dma_without_an_in_channel_completes_and_drops_the_bytes() {
     assert_ne!(bus.periph.spi2.int_raw & (1 << 12), 0);
     assert_eq!(bus.read32(SPI2 + 0x98).unwrap(), 0, "W0 untouched");
     assert!(bus.periph.spi2.dma_rx.is_none());
+}
+
+/// `uart_busy` keeps a tick with no UART in use to one flag test: it is set when host bytes arrive and cleared again
+/// once nothing is queued and no receive timeout counts, so a bus that has served a console line stops paying for it.
+#[test]
+fn uart_busy_clears_once_the_fifo_is_drained() {
+    use emu_core::Bus as _;
+    let mut bus = SocBus::new(1024, 1024, [0; 6]);
+    assert!(!bus.uart_busy);
+    bus.write32(0x6001_0078, 3 << 20 | 1 << 12).unwrap();     // UART1: XTAL / 2
+    bus.write32(0x6001_0014, 2083 | 5 << 20).unwrap();        // 9600 baud
+    bus.write32(0x6001_0024, 120 | 1 << 23).unwrap();         // rxfifo_full_thrhd 120, rx_tout_en (thrhd 10 at reset)
+    esp_soc::SocBus::uart_input(&mut bus, 1, b"ab");
+    assert!(bus.uart_busy);
+    bus.tick(1);
+    assert!(bus.uart_busy, "the timeout counts");
+    bus.tick(10 * crate::periph::CPU_HZ as u32 / 9600 + 10);
+    assert_ne!(bus.read32(0x6001_0004).unwrap() & 1 << 8, 0, "RXFIFO_TOUT");
+    let _ = (bus.read32(0x6001_0000).unwrap(), bus.read32(0x6001_0000).unwrap());
+    bus.tick(1);
+    assert!(!bus.uart_busy, "drained and expired: nothing needs time");
 }

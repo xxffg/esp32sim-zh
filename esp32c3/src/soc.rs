@@ -17,6 +17,7 @@ impl Soc for C3 {
     const ROM_ELF: &'static str = "esp32c3_rev3_rom.elf";
     const CPU_HZ: u64 = periph::CPU_HZ;
     const CORES: usize = 1;
+    /// The idle step while `idle_skip_limit` allows no more (EX283).
     const IDLE_CHUNK: u64 = 64;
     const ROM_DATA_TABLE: &'static [&'static str] = &["_data_end_btdm_rom", "_data_start"];
     fn new_core(_i: usize) -> Cpu { Cpu::new() }
@@ -40,7 +41,14 @@ impl Soc for C3 {
 impl esp_soc::SocBus for SocBus {
     fn enable_ble(&mut self, elf: &esp_soc::elf::Elf) -> Result<(), String> {
         if self.periph.ble_lc.enabled() { return Err("HCI BLE and full BLE are mutually exclusive".into()) }
-        self.ble.enable(&elf.by_name, elf.symbol_sizes.get("esp_bt_controller_init").copied().unwrap_or(0), &<Self as esp_soc::ble::vhci::VhciBus>::abi()) }
+        // `Ble::enable` replaces the hooks only when it succeeds: the old trampoline's code goes back
+        // then, and a refused ELF leaves the flash and the old hooks' copy as they were.
+        let saved = self.ble.original_flash.take();
+        let result = self.ble.enable(&elf.by_name, elf.symbol_sizes.get("esp_bt_controller_init").copied().unwrap_or(0), &<Self as esp_soc::ble::vhci::VhciBus>::abi());
+        self.ble.original_flash = saved;
+        if result.is_ok() { self.restore_flash_patch(); }
+        result
+    }
     fn enable_ble_full(&mut self, observe: bool) -> Result<(), String> {
         if self.ble_enabled() { return Err("HCI BLE and full BLE are mutually exclusive".into()) }
         self.periph.enable_ble_full(observe);
@@ -103,6 +111,21 @@ impl esp_soc::SocBus for SocBus {
         let timer = if self.uart_busy { timer.into_iter().chain(self.uart_deadline()).min() } else { timer };
         if self.periph.i2s_rx { Some(timer.unwrap_or(u64::MAX).min(256)) } else { timer }
     }
+    /// EX283, the audit of docs/evidence/idle-skip-rv32. `next_deadline` covers SYSTIMER, the timer
+    /// groups, a running RMT channel or I2C transaction, LEDC fades, UART input, its receive timeout
+    /// and a pending INT_ENA level, the BLE link controller and a board's edges. A device that keeps
+    /// time without one keeps the chunk while it runs. What a round does when it finds it due (the
+    /// Wi-Fi air and network, the USB start of frame) bounds the skip in whole chunks, so the same
+    /// round finds it. `cycles_until_timer` reads `u32::MAX` cycles as no timer: the skip stays below.
+    fn idle_skip_limit(&self) -> u64 {
+        let p = &self.periph;
+        let air = p.wifi.link.on_air();
+        if air && p.wifi.link.host_may_answer() || p.untimed_activity() || self.untimed_uart_board() { return 0; }
+        let mut limit = u64::from(u32::MAX >> 1);
+        if air { limit = limit.min(self.cycles_until_us(p.wifi.link.quiet_until())); }
+        if let Some(due) = p.usb.sof_due() { limit = limit.min(due); }
+        esp_periph::whole_chunks_before(limit, <crate::soc::C3 as Soc>::IDLE_CHUNK)
+    }
     fn irq_dirty(&mut self) -> &mut bool { &mut self.irq_dirty }
     fn refresh_irq(&mut self) -> bool { self.periph.refresh_lines(); true }
     fn misc(&mut self) -> &mut Misc { &mut self.periph.misc }
@@ -113,6 +136,7 @@ impl esp_soc::SocBus for SocBus {
     }
     fn flash_len(&self) -> usize { self.flash.len() }
     fn flash_patch(&self) -> Option<(usize, &[u8])> { self.ble.original_flash.as_ref().map(|(off, bytes)| (*off, bytes.as_slice())) }
+    fn restore_flash_patch(&mut self) { if self.ble.restore_flash(&mut self.flash).is_some() { self.bump_flash_code(); } }
     /// Copy the RAM segments, map the flash-resident ones through the MMU, as the 2nd-stage bootloader would.
     fn boot_app(&mut self, app_off: usize) -> Result<u32, String> {
         let image = self.flash.get(app_off..).ok_or("app offset beyond flash")?;
@@ -274,6 +298,9 @@ impl esp_soc::SocBus for SocBus {
 }
 
 impl SocBus {
+    /// A board on UART pins that names no deadline may answer at any cycle. Without edges
+    /// `next_deadline` does not ask it, so what it names does not help there.
+    fn untimed_uart_board(&self) -> bool { self.uart_pins && (!self.board_edges || self.board.next_deadline().is_none()) }
     #[inline(never)]
     fn pin_deadline(&self) -> Option<u64> {
         let timer = match self.periph.cycles_until_timer() { u32::MAX => None, cycles => Some(cycles.max(1) as u64) };

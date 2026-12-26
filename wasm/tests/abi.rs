@@ -115,6 +115,49 @@ fn c6_speaks_the_web_protocol() {
     assert_eq!(unsafe { esp32sim_cpu_hz(e.0) }, 160e6);
 }
 
+/// A board from outside the crate (`Emu::new_with_board`, #289): its devices are attached, the page
+/// sees its name, and the C6 hello_world runs through it with `esp32sim_new`'s instruction count.
+#[test]
+#[ignore = "needs the ESP32-C6 mask ROM ELF"]
+fn caller_board_runs_c6_hello() {
+    use std::sync::{Arc, atomic::{AtomicBool, Ordering}};
+    struct CallerBoard(Arc<AtomicBool>);
+    impl esp_soc::BoardModel for CallerBoard {
+        fn name(&self) -> &'static str { "caller-board" }
+        fn i2c_devices(&mut self) -> Vec<(u8, u8, Box<dyn esp_periph::i2c::I2cDevice>)> { self.0.store(true, Ordering::SeqCst); Vec::new() }
+    }
+    let attached = Arc::new(AtomicBool::new(false));
+    let custom = esp32sim_wasm::Emu::new_with_board("esp32c6", Box::new(CallerBoard(attached.clone())), 4, 0).expect("the C6 takes a caller board");
+    assert!(attached.load(Ordering::SeqCst), "the caller board's devices were attached");
+    let mut custom = Emu(Box::into_raw(Box::new(custom)));   // as a downstream constructor hands it to the page
+    let mut built_in = Emu::new("esp32c6", 4, 0);
+    let run = |e: &mut Emu| {
+        e.load(0, &std::fs::read(common::rom("esp32c6_rev0")).unwrap());
+        e.load_file(1, "web/wasm/fw/public/c6-hello-bootloader.bin"); e.load_file(2, "web/wasm/fw/public/c6-hello-ptable.bin"); e.load_file(3, "web/wasm/fw/public/c6-hello_world.bin");
+        e.boot();
+        let mut all = e.out();
+        for _ in 0..20 { assert_eq!(e.run(16_000_000), 0); all.extend(e.out()); }   // 2 s
+        // SAFETY: `e.0` stays live and the query does not overlap mutable access.
+        (unsafe { esp32sim_insns(e.0) }, texts(&all))
+    };
+    let ((custom_insns, custom_ts), (built_in_insns, built_in_ts)) = (run(&mut custom), run(&mut built_in));
+    assert!(has(&custom_ts, "\"name\":\"caller-board\"") && !has(&custom_ts, "\"name\":\"none\""), "the page sees the caller board: {:?}", &custom_ts[..custom_ts.len().min(3)]);
+    assert!(has(&custom_ts, "Hello world!") && has(&built_in_ts, "Hello world!"), "hello_world on both");
+    assert_eq!(custom_insns, built_in_insns, "the same instructions as esp32sim_new's bare C6");
+}
+
+/// `Emu::new_with_board` takes the chips whose machine takes a board, and `esp32sim_new`'s memory limits.
+#[test]
+fn caller_board_refuses_other_chips_and_sizes() {
+    let board = || -> esp_soc::Board { Box::new(esp_soc::NoBoard) };
+    for chip in ["esp32c3", "esp32c5", "esp32p4", "esp32s31", "atech14", "none", ""] {
+        assert!(esp32sim_wasm::Emu::new_with_board(chip, board(), 4, 0).is_none(), "chip {:?}", chip);
+    }
+    assert!(esp32sim_wasm::Emu::new_with_board("esp32c6", board(), 33, 0).is_none(), "flash over 32 MiB");
+    assert!(esp32sim_wasm::Emu::new_with_board("esp32s3", board(), 8, 33).is_none(), "PSRAM over 32 MiB");
+    for chip in ["esp32", "esp32s3", "esp32c6"] { assert!(esp32sim_wasm::Emu::new_with_board(chip, board(), 4, 0).is_some(), "chip {}", chip); }
+}
+
 /// The ESP-Mosaico demo the page runs (`web/wasm/fw/s31-mosaico.json`): the S31 from its ROM,
 /// the board's scripted motion selected before boot, the LVGL UI up on the 480 x 480 CO5300, and a
 /// touch and the AI button through the web protocol reaching the firmware.
@@ -171,9 +214,15 @@ fn s31_boards_and_imu_motion() {
 
 #[test]
 fn camera_binary_input_reports_boards_without_a_camera() {
-    for board in ["none", "atech14", "waveshare-cam", "c3", "c6"] {
+    for board in ["none", "atech14", "waveshare-cam", "wroom32", "c3", "c6"] {
         let mut e = Emu::new(board, 4, 0);
         e.boot();
+        let messages = texts(&e.out());
+        if board == "wroom32" {
+            assert!(has(&messages, "\"t\":\"board\",\"name\":\"wroom32\",\"chip\":\"esp32\""), "{messages:?}");
+            // SAFETY: `e.0` stays live and the query does not overlap mutable access.
+            assert_eq!(unsafe { esp32sim_cpu_hz(e.0) }, 240e6);
+        }
         let red = [3, 1, 0, 1, 0, 255, 0, 0, 255];
         // SAFETY: the emulator is live and red is readable for its length.
         unsafe { esp32sim_in_bin(e.0, red.as_ptr(), red.len()); }

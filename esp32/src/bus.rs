@@ -31,14 +31,14 @@ pub const DBUS_LOW: u32 = 0x3f40_0000;
 pub const DBUS_HIGH: u32 = 0x3f80_0000;
 pub const IBUS_LOW: u32 = 0x400d_0000;
 pub const IBUS_HIGH: u32 = 0x4040_0000;
-const RTC_FAST_D: u32 = 0x3ff8_0000;
-const RTC_FAST_I: u32 = 0x400c_0000;
+pub(crate) const RTC_FAST_D: u32 = 0x3ff8_0000;
+pub(crate) const RTC_FAST_I: u32 = 0x400c_0000;
 const RTC_SLOW: u32 = 0x5000_0000;
 // DPORT cache-MMU tables: 64 KiB flash pages, bit 8 marks an invalid entry.
 const MMU_PRO: u32 = 0x3ff1_0000;
 const MMU_APP: u32 = 0x3ff1_2000;
 const MMU_INVALID: u32 = 1 << 8;
-const PAGE: usize = 0x1_0000;
+pub(crate) const PAGE: usize = 0x1_0000;
 const WDEV_RND: u32 = 0x3ff7_5144;
 
 fn merge(old: u32, value: u32, addr: u32, size: u32) -> u32 {
@@ -64,7 +64,12 @@ pub struct SocBus {
     pub irq_dirty: bool,
     pub gpio_events: Option<Vec<(u64, u8, bool)>>,
     pub debug: esp_soc::DebugFlags,
-    page_ver: Vec<u32>,
+    pub(crate) page_ver: Vec<u32>,
+    /// What compiled code reaches without a helper (`fast_mem.rs`). It holds pointers into the memory buffers above:
+    /// replace the flash only with `set_flash_size`, and the others not at all. Change a flash entry of `mmu[0]` only
+    /// by a register write, which publishes the page again.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(crate) fast_map: crate::fast_mem::FastMap,
     // Preserve the half reference tick at 160 MHz across batches/clock changes.
     pub(crate) clock_half: u64,
     pub(crate) pins_active: bool,
@@ -74,6 +79,8 @@ pub struct SocBus {
     pub(crate) psram: Vec<u8>,
     /// Line re-derivations left before newly enabled UART interrupt bits reach the core (see `periph_write`).
     pub(crate) ena_hold: u8,
+    /// Unmapped `0x5000_2000..0x6000_0000` PIF reads since boot (first logged under `--log-periph` / `--debug mmio`).
+    pub(crate) pif_zero_reads: u64,
 }
 
 /// Re-derivations of the interrupt lines (`refresh_irq`) a newly enabled UART interrupt waits for. The first is the
@@ -92,7 +99,8 @@ pub const ENA_HOLD: u8 = 9;
 
 impl SocBus {
     pub fn new(flash_size: usize, mac: [u8; 6]) -> Self {
-        Self {
+        #[cfg_attr(target_arch = "wasm32", allow(unused_mut))]
+        let mut bus = Self {
             dram: vec![0; (DRAM_HIGH - ROM_DRAM_LOW) as usize],
             iram: vec![0; (IRAM_HIGH - IRAM_LOW) as usize],
             cache_ram: vec![0; 0x1_0000],
@@ -111,13 +119,19 @@ impl SocBus {
             gpio_events: None,
             debug: Default::default(),
             page_ver: vec![0; 0x10021],
+            #[cfg(not(target_arch = "wasm32"))]
+            fast_map: crate::fast_mem::FastMap::new(),
             clock_half: 0,
             pins_active: false,
             ble: Default::default(),
             ena_hold: 0,
+            pif_zero_reads: 0,
             deep_sleep: false,
             psram: Vec::new(),
-        }
+        };
+        #[cfg(not(target_arch = "wasm32"))]
+        bus.publish_memory();
+        bus
     }
     fn load<const N: usize>(&mut self, a: u32) -> Result<[u8; N], Fault> {
         if Self::is_periph(a) {
@@ -146,9 +160,22 @@ impl SocBus {
     }
     // External RAM is disjoint from memory()'s ordinary windows. Dispatch only
     // after a miss, leaving the mapped-memory and peripheral paths unchanged.
+    // ESP-IDF v5.5.4 components/esp_hw_support/port/esp32/cpu_region_protect.c:10-22
+    // (v3.3–v3.3.6 components/soc/esp32/include/soc/cpu.h:74-83 `cpu_configure_region_protection`,
+    // v4.4.7 cpu_region_protect.c:21-38) marks only 0x0000_0000 and 0x8000_0000..=0xe000_0000
+    // illegal (WDTLB attr 0xf); the 512 MiB region 0x4000_0000..0x6000_0000 stays open for RTC_SLOW,
+    // and unmapped PIF data reads above RTC_SLOW (0x5000_2000..0x6000_0000, reached by ESP-AT's
+    // `FD_ISSET(-1, &readfds)` at sp + 0x1fff_fffc) return 0 rather than raising LoadProhibited.
     #[cold]
     fn load_miss<const N: usize>(&mut self, a: u32) -> Result<[u8; N], Fault> {
         if (crate::psram::LOW..crate::psram::HIGH).contains(&a) { return self.psram_load(a); }
+        if (0x5000_2000..=0x6000_0000 - N as u32).contains(&a) {
+            self.pif_zero_reads += 1;
+            if self.pif_zero_reads == 1 && (self.periph.misc.log_all || self.periph.misc.log_unknown) {
+                eprintln!("[periph] unmapped PIF read at {a:#010x} -> 0 (pc={:#010x}; further reads suppressed)", self.periph.misc.cur_pc);
+            }
+            return Ok([0; N]);
+        }
         self.last_fault = Some((a, false));
         Err(Fault::Unmapped)
     }
@@ -168,7 +195,7 @@ impl SocBus {
         }
     }
     // 256-byte decode pages. RTC FAST's data and instruction windows share backing bytes.
-    fn version_page(addr: u32) -> usize {
+    pub(crate) fn version_page(addr: u32) -> usize {
         let addr = if (RTC_FAST_D..RTC_FAST_D + 0x2000).contains(&addr) { RTC_FAST_I + addr - RTC_FAST_D } else { addr };
         match addr {
             0x3f40_0000..=0x403f_ffff => ((addr - 0x3f40_0000) >> 8) as usize,
@@ -183,7 +210,7 @@ impl SocBus {
         let first = if addr & 255 < emu_core::bus::PREV_PAGE_BYTES { first.saturating_sub(1) } else { first };
         for version in &mut self.page_ver[first..=last] { *version = version.wrapping_add(1); }
     }
-    fn flash_written(&mut self, off: usize, len: usize) {
+    pub(crate) fn flash_written(&mut self, off: usize, len: usize) {
         if len == 0 { return; }
         for slot in 0..128 {
             let entry = self.mmu[0][slot];
@@ -194,7 +221,7 @@ impl SocBus {
             }
         }
     }
-    fn mmu_address(slot: usize) -> Option<u32> {
+    pub(crate) fn mmu_address(slot: usize) -> Option<u32> {
         match slot {
             0..=63 => Some(DBUS_LOW + slot as u32 * PAGE as u32),
             77..=127 => Some(0x4000_0000 + (slot as u32 - 64) * PAGE as u32),
@@ -216,7 +243,7 @@ impl SocBus {
         let off = (entry as usize & 0xff) * PAGE + (addr as usize & 0xffff);
         (off < self.flash.len()).then_some(off)
     }
-    fn memory(&mut self, addr: u32) -> Option<(&mut Vec<u8>, usize, bool)> {
+    pub(crate) fn memory(&mut self, addr: u32) -> Option<(&mut Vec<u8>, usize, bool)> {
         match addr {
             IROM_MASK_LOW..=0x4006_ffff => {
                 Some((&mut self.irom, (addr - IROM_MASK_LOW) as usize, false))
@@ -290,6 +317,8 @@ impl SocBus {
         if let Some((cpu, n)) = Self::mmu_slot(addr) {
             self.mmu[cpu][n] = value & 0x1ff;
             if cpu == 0 { if let Some(addr) = Self::mmu_address(n) { self.written(addr, PAGE); } }
+            #[cfg(not(target_arch = "wasm32"))]
+            if cpu == 0 { self.publish_flash_page(n); }
             return;
         }
         let a = Self::ahb_to_apb(addr & !3).unwrap_or(addr & !3);
@@ -610,12 +639,8 @@ impl SocBus {
         }
     }
     pub fn write_flash(&mut self, offset: usize, data: &[u8]) -> Result<(), String> {
-        let target = self
-            .flash
-            .get_mut(offset..)
-            .and_then(|d| d.get_mut(..data.len()))
-            .ok_or("flash image too large")?;
-        target.copy_from_slice(data);
+        // Bytes under the BLE trampoline go into its copy of the guest's code (`SocBus::write_flash`).
+        esp_soc::ble::write_around_patch(&mut self.ble.original_flash, &mut self.flash, offset, data)?;
         self.flash_written(offset, data.len());
         Ok(())
     }
@@ -670,6 +695,10 @@ impl Bus for SocBus {
     fn block_break(&self) -> bool {
         self.irq_dirty
     }
+    // Native only: the WASM backend's memory path on this bus is unmeasured (EX282).
+    #[cfg(not(target_arch = "wasm32"))]
+    #[inline(always)]
+    fn fast_mem(&mut self) -> Option<xtensa_lx7::bus::FastMem> { Some(self.published()) }
     fn tick(&mut self, cycles: u32) -> u32 {
         let half = u64::from(cycles) * self.periph.cpu_scale_half() + self.clock_half;
         self.clock_half = half & 1;
@@ -1298,5 +1327,40 @@ mod tests {
         assert_eq!(b.periph.cpu_lines(0), 0);
         b.write32(0x3ff0_00c4, 0).unwrap();
         assert!(b.periph.rmt.clock_enabled);
+    }
+
+    #[test]
+    fn unmapped_rtc_slow_pif_aperture_reads_zero_while_stores_fetches_and_edges_fault() {
+        let mut b = SocBus::new(4 << 20, [0; 6]);
+        b.write32(0x5000_1ffc, 0xa5a5_5a5a).unwrap();
+        for addr in [0x5000_2000, 0x5ffd_f32c, 0x5fff_fffc] {
+            b.last_fault = None;
+            assert_eq!(b.read8(addr), Ok(0));
+            assert_eq!(b.read16(addr), Ok(0));
+            assert_eq!(b.read32(addr), Ok(0));
+            assert_eq!(b.last_fault, None, "open-bus PIF read at {addr:#x} must not record a fault");
+            assert_eq!(b.write32(addr, 1), Err(Fault::Prohibited));
+            assert_eq!(b.fetch(addr), Err(Fault::Unmapped));
+        }
+        b.last_fault = None;
+        for edge in [0x5000_1ffe, 0x5fff_fffe, 0x0000_0000, 0x4fff_fffc, 0x8000_0000, 0xffff_fffc] {
+            assert_eq!(b.read32(edge), Err(Fault::Unmapped), "edge or protected {edge:#x}");
+        }
+        assert_eq!(b.read32(0x5000_1ffc), Ok(0xa5a5_5a5a));
+        assert_eq!(b.pif_zero_reads, 9);
+        esp_soc::SocBus::reboot(&mut b, [0; 6]);
+        assert_eq!(b.pif_zero_reads, 0, "reboot resets the per-boot zero-read counter");
+
+        // Exact ESP-AT v2.0.0.0 FD_ISSET(-1, &readfds) sequence on a DRAM stack frame:
+        // srli a3, a8, 5; addx4 a3, a3, a1; l32i.n a3, a3, 0; bbs a3, a8, +6; movi.n a2, 7; j .
+        let code = [0x80, 0x35, 0x41, 0x10, 0x33, 0xa0, 0x38, 0x03, 0x87, 0xd3, 0x02, 0x0c, 0x72, 0x06, 0xff, 0xff];
+        let mut m = crate::machine([0; 6], 4 << 20);
+        m.bus.load_bytes(IRAM_LOW, &code).unwrap();
+        m.cores[0].pc = IRAM_LOW;
+        m.cores[0].ps = 0;
+        m.cores[0].set_ar(1, 0x3ffd_f330);
+        m.cores[0].set_ar(8, u32::MAX);
+        assert!(matches!(m.run(20), esp_soc::Stop::MaxInsns));
+        assert_eq!((m.exceptions, m.cores[0].get_ar(3), m.cores[0].get_ar(2), m.bus.pif_zero_reads), (0, 0, 7, 1));
     }
 }

@@ -1,7 +1,7 @@
 # Boards
 
 A board is anything implementing `esp_soc::BoardModel` (re-exported as `esp32s3::board::BoardModel`;
-the C6's boards live in `esp32c6::board`):
+the C6's boards live in `esp32c6::board`, the C5's in `esp32c5::board`):
 
 ```rust
 pub trait BoardModel {
@@ -34,6 +34,7 @@ pub trait BoardModel {
     fn camera_frame(&mut self) -> Option<(u32, u32, Arc<Vec<u8>>)>   // YUYV at sensor size
     fn camera_preview(&self, w: u32, h: u32) -> Option<Vec<u8>>       // RGB for the UI
     fn guest_reset(&mut self, cycle: VirtualCycle, cause: u32) {}    // the guest left a chip reset
+    fn power_input(&mut self, cycle: VirtualCycle, input: PowerInput) -> bool // battery, USB power, power key; false without them
 }
 ```
 
@@ -51,6 +52,39 @@ to true; `NoBoard` returns false so C3 skips its deadline and edge callbacks.
 
 The SoC model produces the events; the board interprets them. `make_board(name)` maps the
 `--board` argument to an implementation.
+
+## `cardputer-adv` — M5Stack Cardputer ADV (K132-Adv)
+
+This preset uses the ESP32-S3 with 8 MiB of flash and no PSRAM. It models the
+ST7789V2 LCD on GPIO 33–37, including RGB666 panel-memory readback over
+the half-duplex SPI link. The TCA8418 keypad uses I²C address 0x34 and an
+active-low interrupt on GPIO 11. Host keys enter the matrix as debounced
+transitions. G0 is available as a runtime button. The ES8311 responds at
+address 0x18 and returns one byte per addressed read. The S3 I²S engine
+provides PCM output through the web UI and `--wav`.
+A BMI270 is attached at I²C address 0x69. Its raw axes follow the mounting shown
+in M5Stack's [orientation diagram](https://docs.m5stack.com/en/core/Cardputer-Adv):
+X right, Y towards the top, and Z out of the case. It rests face up by default.
+Use `--imu-motion 1` for the deterministic tilt, flip, and shake script. The
+modeled audio path ends at digital PCM. SPI microSD, microphone input,
+infrared output and battery behavior are outside the board model. The page
+shows the LCD regardless of the GPIO 38 backlight level. The onboard RGB
+LED (GPIO 21 data, GPIO 38 power enable) and peripherals on the Grove and
+EXT headers are outside the board model.
+
+Use `--board cardputer-adv --boot rom --rom ROM --flash-image MERGED_BIN --web 8766`.
+The page shows the 240×135 LCD and 56 keys. Enable audio in the browser to
+hear the emulated I²S output. For test scripts, `keypad A down` presses A
+and `keypad A up` releases it. The commands take case-insensitive physical key
+labels, including `Fn`, `Aa` (Shift), `Enter`, `Space`, and punctuation as printed
+on the keys. Use `press g0` for the separate G0 button.
+The page demo `orrery` is a synthesizer played from these keys.
+See the [hardware-check sketch](../examples/cardputer-adv-check/) for a pinned
+build and scripts that compare the same firmware on the emulator and a device.
+Host input supplies debounced switch transitions. The TCA8418 model queues the
+transitions in its 10-event FIFO and drives the active-low interrupt. It models
+register auto-increment and the optional interrupt pulse. The physical ADV
+returned `0xc4` from register 0 and zero from the pull-up-disable registers.
 
 ## `atech14` (default) — Atech 14-port board, Pocket Synth
 
@@ -152,17 +186,21 @@ the page register `0xFE` §7.5.61. While the display is off or the panel asleep,
 `display()` is black, and so are `--tft-png` and the page: DISPOFF inserts a blank
 page and Sleep In stops panel scanning. Frame memory keeps the last picture written
 and takes writes in any state; `--gram-png` (on `waveshare-amoled175`) shows it.
-Brightness is reported, not drawn. The page gets a new picture only when the firmware
-draws, as for the other panels, so after `0x28` or `0x10` alone it keeps the last one
-until the next drawing. `mosaico`, `waveshare-amoled175` and a `custom` board's
-`co5300` print the state; `waveshare-amoled18-v2` and `stopwatch` keep it and do not
-print it. Not modeled: brightness control enable and dimming (`0x53`), high brightness
-mode (`0x63`, `0x66`), sunlight enhancement (`0x58`), inversion, all pixels off/on,
-idle and partial modes, deep standby (`0x4F`: the panel reads as asleep and keeps
-taking commands, where the chip needs a reset pulse), every read, the 120 ms settling
-times, analog rails, porches and progressive scanout. Window, memory-write and tear
-commands are decoded on any page. The header limit above holds here too: a pixel
-transfer that begins `02 00 28 00` turns the display off.
+Brightness is reported, not drawn: `display()` and `--tft-png` are not dimmed. The
+page captions the state and dims what it shows by the `0x51` value. It gets the black
+picture after `0x28`, `0x10` or a reset with nothing drawn, and frame memory again
+after `0x29` and `0x11`: its change counter counts the turns between them as well as
+the drawing, as for the other shared panels. `0x53` is not modeled, so a firmware that
+never writes `0x51` shows black on the page, at the reset value 0. `mosaico`,
+`waveshare-amoled175` and a `custom` board's `co5300` print the state;
+`waveshare-amoled18-v2` and `stopwatch` keep it and do not print it. Not modeled:
+brightness control enable and dimming (`0x53`), high brightness mode (`0x63`, `0x66`),
+sunlight enhancement (`0x58`), inversion, all pixels off/on, idle and partial modes,
+deep standby (`0x4F`: the panel reads as asleep and keeps taking commands, where the
+chip needs a reset pulse), every read, the 120 ms settling times, analog rails,
+porches and progressive scanout. Window, memory-write and tear commands are decoded on
+any page. The header limit above holds here too: a pixel transfer that begins
+`02 00 28 00` turns the display off.
 
 The directed tests choose 500 lines, a 15,000-cycle period and a 120-cycle pulse.
 Treating a test cycle as one microsecond, alternating STE 0 and 320 gives gaps of
@@ -188,20 +226,24 @@ at `54816190`).
 | CST9217 touch at 0x5A | I2C0: SCL 14, SDA 15; interrupt GPIO 11, active low; reset GPIO 40, active low | `Cst92xx` (`0x9217`): identity words and the report at `0xD000` (SensorLib's `TouchDrvCST92xx` and `esp_lcd_touch_cst9220`); two contacts, each with its number. On the first report after the last contact lifts, one release record is sent with event 0 (`count = 1`), then `count = 0` |
 | QMI8658 at 0x6B | I2C0 | Soft reset and the CTRL9 command handshake (every command is done at once and does nothing else). Mode 0 (default) provides initialization registers. Mode 1 (`--imu-motion 1` or `imu_motion: 1` in a web manifest) adds accelerometer and gyro samples from the shared 30 s handling script |
 | PCF85063A at 0x51 | I2C0 | `Pcf85063`: seconds to years in BCD with the oscillator-stop flag, 12- or 24-hour, counted in emulated time; Control_1 with STOP and the software reset, Control_2, Offset and RAM_byte. It powers on at 2000-01-01 00:00:00 with the flag set, the firmware sets it, and it keeps its time through a chip reset. The alarm and timer registers keep what is written |
-| TCA9554 at 0x20 | I2C0 | disconnected register-RAM initialization stub; the PWR key on EXIO4 is not modelled |
-| AXP2101 at 0x34, ES8311 at 0x18, ES7210 at 0x40 | I2C0 | initialization-compatible register stubs with their chip IDs, not behavioral models |
+| TCA9554 at 0x20 | I2C0; its INT pin goes to no GPIO | register RAM with two inputs driven by the board: EXIO4 (`SYS_OUT`) is high while the PWR key is held, EXIO5 (`AXP_IRQ`) is low while the AXP2101 has an enabled interrupt pending. The other pins read high as inputs, and no output does anything |
+| AXP2101 at 0x34 | I2C0; PWRON on the PWR key, IRQ on EXIO5 | `Axp2101`: chip ID, status, battery, VBUS and system voltage, die temperature, battery percentage, interrupt enable and write-one-to-clear status, soft power off as a report; every other register is storage. See [Power](#power-on-the-amoled-175) |
+| ES8311 at 0x18, ES7210 at 0x40 | I2C0 | initialization-compatible register stubs with their chip IDs, not behavioral models |
 | BOOT button | GPIO 0, active low | released-high input; script name `boot`; a button on the page |
+| PWR key | AXP2101 PWRON, and EXIO4 through T1 | host input: `power key <0\|1>` in a script; a button on the page |
 | microSD socket | SDMMC with one data line: CLK 2, CMD 1, D0 3 | `--sd` or `--sd-rw`: a card behind the S3's SD/MMC host ([peripherals.md](peripherals.md)). The pins are not checked: the card answers on the slot whose clock the firmware routes to a pin |
 
 The display, `--tft-png` (466×466) and `--gram-png` (932×932, the same memory at 2×) show the
-panel's own RAM orientation, as Arduino_GFX draws it at rotation 0. A firmware that mounts the
-panel turned can be viewed with the page's `?rotate=90`.
+panel's own RAM orientation, as Arduino_GFX draws it at rotation 0. For a device that mounts the
+panel turned, `--display-rotate 90` turns `--tft-png`, the points a script touches and the page's
+view a quarter clockwise ([cli.md](cli.md#outputs)). The page's `?rotate=90` turns the page alone.
 
 The touch sensor is half a turn from the panel. Waveshare's LVGL sketches undo that with
 `setMaxCoordinates(466, 466)` and `setMirrorXY(true, true)` (`06_LVGL_Widgets.ino`), and its ESP-IDF
 BSP with `mirror_x = 1, mirror_y = 1`. A touch at panel (x, y), from a script's `touch x y 1` or a
-click on the page, is reported as raw (465 − x, 465 − y). (SensorLib's mirror computes 466 − raw, so
-those sketches see the touch one pixel right and down of where it was made.)
+click on the page (either one mapped back to the panel first where the view is turned), is reported
+as raw (465 − x, 465 − y). (SensorLib's mirror computes 466 − raw, so those sketches see the touch
+one pixel right and down of where it was made.)
 
 Limits:
 - Two contacts: a script's `touch x y 1 1` is the second (the fourth field is the contact, 0 when
@@ -240,10 +282,11 @@ Limits:
   second ([the example](../examples/waveshare-amoled175/README.md#clock)).
 - Sleep, display on/off and the brightness value are on the report's second line
   (`[amoled175] display_on=true sleeping=false brightness=128`), as
-  [the shared panel](#reusing-the-co5300-panel) keeps them. The display and `--tft-png` are black
-  while the display is off or the panel asleep, and are not dimmed; `--gram-png` shows frame
-  memory whatever the state. The tear signal and the display rail are not modelled.
-  Battery, PWR key and audio are behind the stubs above.
+  [the shared panel](#reusing-the-co5300-panel) keeps them. `display()` and `--tft-png` are black
+  while the display is off or the panel asleep, and are not dimmed (the page is); `--gram-png`
+  shows frame memory whatever the state. The tear signal and the display rail are not modelled.
+  Audio is behind the stubs above; the limits of the power model are in
+  [Power](#power-on-the-amoled-175).
 - The microSD card is `--sd`'s, as on every S3 board: commands and data take no bus time, and
   a card reached over SPI (CS on GPIO 41) is not modelled. Waveshare's `07_LVGL_SD_Test`
   (`SD_MMC` with one data line on these pins) mounts a card image and lists its root directory
@@ -251,7 +294,90 @@ Limits:
 - The `-G` variant's LC76G GNSS module (I2C 0x50/0x54, reset on EXIO7) is not modelled.
 - Nothing here was compared with a board. The directed tests are `esp32s3 --test waveshare_amoled175`.
 
-`examples/waveshare-amoled175/` runs four unmodified Waveshare sketches on it.
+`examples/waveshare-amoled175/` runs five unmodified Waveshare sketches on it.
+
+### Power on the AMOLED 1.75
+
+The AXP2101 is the shared `Axp2101` model (`esp-soc/src/devices/axp2101.rs`), written from X-Powers'
+"AXP2101 Datasheet V1.0" and from what XPowersLib 0.2.6 reads and writes (`XPowersAXP2101.tpp`, as
+bundled in Waveshare's repository). The wiring is Waveshare's
+`ESP32-S3-Touch-AMOLED-1.75-schematic.pdf` and the `HARDWARE_REFERENCE.md` of its repository: the
+PWR key pulls the chip's PWRON pin low and, inverted by T1, drives `SYS_OUT` on EXIO4, high while
+the key is held; the chip's IRQ pin is EXIO5; neither is on a GPIO, and the expander's own INT pin
+is not connected to the SoC, so firmware polls one of the two chips over I2C. Waveshare's AXP2101
+examples poll the interrupt status registers. Its `05_LVGL_AXP2101_ADC_Data` runs unmodified and
+writes what it reads from the chip on the panel
+([the example](../examples/waveshare-amoled175/README.md#power)).
+
+The battery, USB power and the PWR key are host inputs:
+
+| Script | Page | Effect |
+| --- | --- | --- |
+| `power battery <mV> <percent>` | the battery fields | a battery at that voltage (0 to 8191 mV) and charge (0 to 100 %) |
+| `power battery none` | the battery checkbox | no battery |
+| `power usb <0\|1>` | the USB power checkbox | USB power out or in |
+| `power key <0\|1>` | the PWR button | the PWR key released or held |
+
+The board starts with a battery of 3900 mV at 60 %, no USB power, the key released. A press of 150 ms
+is `1.0 power key 1` and `1.15 power key 0`. The page's fields show what that tab last sent, not
+what the chip holds.
+
+What the chip answers:
+- REG 03 reads `0x4A` (XPowersLib's chip ID; the datasheet does not list the register).
+- REG 00 has VBUS good (bit 5) and battery present (bit 3). REG 01 has the battery current direction
+  (bits 6:5), system on (bit 4, always set) and the charger state (bits 2:0).
+- REG 68 bit 0 enables battery detection (set at reset). With it clear the chip "considers that
+  battery is always present" (datasheet 6.7.3.5): REG 00 bit 3 reads 1 with or without a battery.
+- REG 34/35, 38/39 and 3A/3B are the battery, VBUS and system voltage in millivolts, REG 3C/3D the
+  die temperature, each 0 until its channel is enabled in REG 30 (reset `0x03`: battery and TS).
+  REG A4 is the battery percentage.
+- REG 40 to 42 enable interrupts (reset `0xFF`, `0xFC`, `0x5F`), REG 48 to 4A hold their status. An
+  event sets its status bit only while it is enabled, and only writing 1 to a status bit clears it.
+  The events are the key's short press, long press, falling and rising edge (REG 49 bits 3 to 0),
+  VBUS in and out (bits 7, 6), battery in and out (bits 5, 4), and charge start and done (REG 4A
+  bits 3, 4); each of the last three pairs clears its opposite.
+- REG 10 bit 0 (soft power off) is reported on the report's third line as
+  `[amoled175] power_off_requested=true`. It does not halt the CPU or switch anything off.
+- Every other register keeps what is written and starts at its default in the datasheet's
+  section 6.13.2 (the table in `Axp2101State::new`): REG 16 reads `0x04`, an input limit of
+  1500 mA, and REG 64 `0x03`, a charge voltage of 4.2 V, as XPowersLib's `getVbusCurrentLimit()`
+  and `getChargeTargetVoltage()` read them. REG 34 and REG 36 keep their bits 7:6 above the
+  readings (REG 36 resets to `0x80`). The chip keeps its state across a chip reset.
+
+Synthetic values and rules, none of them measured:
+- The default battery: 3900 mV, 60 %.
+- VBUS reads 5000 mV while USB power is in. The system voltage reads 5000 mV with USB power and the
+  battery voltage without it.
+- The die temperature reads 7214, which XPowersLib converts to 25.0 °C.
+- An ADC channel that is not enabled reads 0, its register's reset value. Whether the chip keeps
+  its last conversion there is not in the datasheet. XPowersLib turns a die temperature of 0 into
+  385.7 °C.
+- With battery detection off, a battery put in or taken out raises no interrupt, and switching
+  detection raises none either. The voltage, the percentage and the charger stay those of the
+  host's battery: with none they read 0 and not charging.
+- With USB power, a battery and the charger enabled (REG 18 bit 1) the battery charges at constant
+  current below 100 % and is done at 100 %; without USB power it discharges. The voltage and the
+  percentage are the host's: nothing charges or drains them over time.
+- A key held for IRQLEVEL (REG 27 bits 5:4: 1, 1.5, 2 or 2.5 s, 1.5 s at reset) is a long press at
+  that moment, and one released earlier is a short press at its release. The datasheet names the
+  events and the setting, not how the chip tells them apart.
+- A field whose default the datasheet gives as EFUSE resets to 0: the rail enables and voltages
+  (REG 80 and 90 onwards), the charge current (REG 62), JEITA enable (REG 58), the power-off
+  voltage (REG 24) and bits of REG 22, 25, 27, 50 and 69. On the chip they are set by its EFUSE
+  and are not in the datasheet. REG 12's table there repeats REG 13's; its default (`0x03`) is
+  taken as printed.
+
+Limits:
+- No rail switches anything: a firmware that turns off the display rail still has a display.
+  Power off by holding the key (OFFLEVEL), the restart of REG 10 bit 1, the watchdog, sleep and
+  wake-up are not modelled, and no interrupt status is set at power-up.
+- The fuel gauge (the percentage is the host's whatever REG 18 and REG 30 hold), its warning
+  levels, pre-charge and constant voltage, the BATFET and input limit bits, the TS pin (its
+  reading is 0) and the power-on and power-off reasons (REG 20/21 read 0) are not modelled.
+  The interrupts not named above never fire. Apart from the bits named above, the limits,
+  thresholds and timers in REG 12 to 1A and REG 50 to 6A are values a firmware reads back:
+  nothing follows them.
+- EXIO3 (`RTC_INT`), EXIO6 (`QMI_INT1`) and EXIO7 read high; outputs on the expander do nothing.
 
 ## `stopwatch` — M5Stack StopWatch (ESP32-S3)
 
@@ -393,6 +519,23 @@ the LED, the button and the RF switch are wired to anything, so only they are mo
 The blink firmware and the run recipe: `examples/xiao-esp32c6/`, [esp32c6.md](esp32c6.md). The
 firmware is also a browser demo (`?wasm&fw=c6-xiao`).
 
+## `waveshare-c5-mini` — Waveshare ESP32-C5-MINI-KIT (ESP32-C5)
+
+Pins from the board's schematic (`schematic/ESP32-C5-MINI-KIT.pdf` in
+github.com/waveshareteam/ESP32-C5-MINI-KIT at 9eb18f42, one page; net and part names as drawn there):
+
+| Device | Bus | Model |
+| --- | --- | --- |
+| LED1, a WS2812B-1010 (RGB block) | DI on net GPIO27 (U1 pin 35, IO27; R10 10K to 3V3) | `Ws2812Chain` of one, fed by the RMT frame the GPIO matrix routes to GPIO27 (RMT_SIG_OUT0 64 + channel). Shown in the UI as a one-LED strip |
+| Key1 BOOT (BOOT block) | net GPIO28 (U1 pin 4, IO28) to GND, C12 100nF; the C5's SPI-boot strap (GPIO_STRAPPING bit 4) | released reads high; `press boot 150` (also `key1`) drives it low |
+| Key2 RESET | CHIP_PU | not modelled |
+| USB-C | USB_N/USB_P on the chip's USB-Serial/JTAG | the console (`--console usb`) |
+
+The module is an ESP32-C5-MINI-1 with an ESP32-C5HF4 (4 MB of in-package flash, no PSRAM), the C5's
+defaults. BAT_ADC (GPIO6, R13 200K / R14 100K from VBAT), the charger and the header pins (U4) are not
+modelled. Waveshare's `examples/ESP-IDF/02_RGB` blinks LED1 through the led_strip RMT driver:
+`examples/waveshare-c5-mini/` has the build recipe and `run.sh`, [esp32c5.md](esp32c5.md) the chip.
+
 ## `ttgo-tdisplay` — LilyGO TTGO T-Display (classic ESP32)
 
 | Device | Bus | Model |
@@ -469,13 +612,23 @@ the same board drives the RaspRover and UGV Beast (other wheel constants, not mo
 confused with Waveshare's General Driver for Robots (WAVE ROVER, UGV01), a different board;
 [esp32.md](esp32.md#the-board---board-waveshare-ros-driver).
 
+## `wroom32` — Espressif ESP32-WROOM-32 (classic ESP32)
+
+Select `--chip esp32 --board wroom32` (alias `esp32-wroom-32`). Models the bare
+Espressif ESP32-WROOM-32 castellated module (ESP32-D0WDQ6, 4 MB SPI flash default,
+no PSRAM): nothing is attached to the external GPIOs (`uses_gpio_edges() == false`,
+console only). `esp32dev` (ESP32-DevKitC) carries the same module; `wroom32` names
+the module preset in the UI and refuses any non-zero `--psram-mb` on the CLI (WASM
+logs a notice and starts with 0 MiB).
+
 ## `custom` — bare S3 with the parts you wire on it
 
 Not a board of its own: `--board custom --device SPEC` (repeatable) starts from the SoC with no
 preset peripherals and attaches exactly the devices named. Every spec is `BUS:ADDR:MODEL` for I2C
 (bus 0 or 1, address 0x08 to 0x77, decimal or `0x` hex), `PIN:LEDS:ws2812`,
-`SCLK:MOSI:CS:DC:st7735`, `ili9341`, `ili9486` or `ili9488`, `SCLK:MOSI:CS:RS:nt7534`, or
-`HOST:WIDTH:HEIGHT:XOFF:co5300` for a QSPI panel.
+`SCLK:MOSI:CS:DC:st7735`, `ili9341`, `ili9486`, `ili9488`, `ssd1351` or `ssd1351-128x96`, `SCLK:MOSI:CS:RS:nt7534`, or
+`HOST:WIDTH:HEIGHT:XOFF:co5300` for a QSPI panel, or `SCLK:CS:SO:max6675` for a read-only part on three
+GPIOs.
 
 Models, and where they answer:
 
@@ -518,29 +671,70 @@ Models, and where they answer:
 | `lis3dh`, `lis2dw12` | I2C 0x18 or 0x19 | Three-axis accelerometers; follow `--imu-motion` |
 | `ft5x06` | I2C 0x38 to 0x3E | touch panel points |
 | `sh1106` | I2C 0x3C or 0x3D | 128×64 monochrome OLED; the glass shows GDDRAM columns 2..129 |
+| `st7920` | `SCLK:MOSI:CS:st7920`, three output pins | 128×64 graphic LCD in serial mode (below); GDRAM only, no text |
 | `ws2812` | any output pin | addressable strip on an RMT channel |
-| `st7735` / `ili9341` | three output pins + D/C | 160×80 / 240×320 panel |
+| `st7735` / `ili9341` | three output pins + D/C | 160×80 / 240×320 panel; the `ili9341` glass shows the RAM's columns reversed, as the 2.4"/2.8" modules are wired, so Adafruit_ILI9341's and TFT_eSPI's rotation 0 (MADCTL 0x48, MX \| BGR) is upright |
 | `ili9486` / `ili9488` | three output pins + D/C | 320×480 panel; SPI uses three-byte RGB666 even if COLMOD 0x55 is requested (ILI9486_SPEC_V001 §7.7.2; ILI9488_IDT_V100_20121128 §4.7.2.2); SPI-to-16-bit front ends are not modelled |
+| `gc9b72` | three output pins + D/C | 360×360 round panel on the same DCS commands (GC9B71 DataSheet V1.1 §5.2; no GC9B72 datasheet is public); the page shows the square RAM, corners included |
+| `ili9225` | three output pins + RS | 176×220 panel (the 2.2" module TFT_22_ILI9225 drives): RS low bytes pick the register, RS high bytes are 16-bit words, R22h's are RGB565 pixels placed by the entry mode and window (ILI9225B_DS_V05 §7.3.3, §8.2); the page shows the GRAM as addressed, R01h's SS/GS and R03h's BGR are not applied, and nothing is read back |
+| `ssd1351` / `ssd1351-128x96` | three output pins + D/C | 128×128 / 128×96 colour OLED (SSD1351 Rev 1.5). The page shows the glass, not the RAM: re-map, start line, offset, MUX ratio, display mode and sleep are applied, so Adafruit_SSD1351's rotation 0 is upright. Contrast and the grey scale table are taken without effect, and horizontal scroll is not modelled |
 | `nt7534` | three output pins + RS | 128×64 monochrome LCD; the glass shows GDDRAM columns 1..128 |
+| `ili9341` / `ili9486` / `ili9488` on 8080 | eleven output pins: `WR:RS:CS:D0:…:D7` | the same panels on an 8-bit 8080 bus; COLMOD picks two or three bytes per pixel, and the glass shows the RAM's columns reversed, so TFT_eSPI's rotation 0 is upright |
 | `co5300` | GP-SPI host | QSPI panel with its geometry; the report prints sleep, display on/off and brightness |
+| `max6675` | SCLK and CS outputs, SO input | K-thermocouple converter, 25 °C until set through `ConfigurableBoard::max6675(cs)` (`set_temperature`, `set_open` for D2); software SPI only (below) |
 
 Two rules the CLI enforces, because the board has one slot for each: no two devices may share a
-(bus, address), and no second panel of a kind (a second `st7735`, `ili9341`, `ili9486`, `ili9488`, `nt7534`, `sh1106` or
+(bus, address), and no second panel of a kind (a second `st7735`, `ili9341`, `ili9486`, `ili9488`, `ili9225`, `gc9b72`, `ssd1351`, `nt7534`, `sh1106` or
 `co5300`) — a duplicate used to replace the first silently.
 
-**Software or hardware SPI, on the same wires.** `st7735`, `ili9341`, `ili9486`, `ili9488` and `nt7534` take their
+**Off or asleep is black.** A panel in the TFT slot (the DCS ones and `ili9225`) shows black until
+the firmware takes it out of sleep and turns the display on (SLPOUT and DISPON; on the `ili9225`,
+R10h STB = DSTB = 0 and R07h with D = 11 and GON = 1), and again after DISPOFF, SLPIN or R10h
+standby. The RAM is kept, so the picture comes back when both are undone.
+
+**Software or hardware SPI, on the same wires.** `st7735`, `ili9341`, `ili9486`, `ili9488`, `ili9225`, `gc9b72`, `ssd1351` and `nt7534` take their
 SCLK/MOSI/CS wires toggled by software, or a GP-SPI host routed onto them through the GPIO matrix or
 IO_MUX (Adafruit's two-pin hardware-SPI constructors, for one): a transaction
 reaches the panel when the host's clock and data land on its SCLK and MOSI and its CS is asserted,
 whether the controller drives CS or the sketch does with a GPIO. D/C (RS) is always a GPIO; the bus
 delivers its edges before each transaction. Nothing is read back on MISO.
-`examples/custom-ili9341-spi` draws on an `ili9341` over SPI2. A strip still needs an RMT channel and
+`examples/custom-ili9341-spi` draws on an `ili9341` over SPI2, `examples/custom-ili9225-spi` on an `ili9225`, `examples/custom-gc9b72-spi` on a `gc9b72` and `examples/custom-ssd1351-spi` on an `ssd1351` either way. A strip still needs an RMT channel and
 a `co5300` a GP-SPI host in quad mode.
+
+**8080 parallel shields.** `WR:RS:CS:D0:D1:D2:D3:D4:D5:D6:D7:ili9341` (or `ili9486`, `ili9488`)
+wires the panel on an 8-bit 8080 bus of eleven distinct GPIOs, each data line on its own pin since
+a shield's rarely are contiguous. The panel latches D0–D7 on each WR rising edge while CS is low,
+with RS as D/C, from the GPIO output and enable words after each register write; a pin counts as
+high only while it is an enabled output. That is what TFT_eSPI's `TFT_PARALLEL_8_BIT` does on the
+S3, writing the GPIO set and clear registers. Reads (RD) are not modelled. `esp_lcd`'s i80 driver
+goes through LCD_CAM's i80 mode, which is not modelled, so it does not reach this panel. As on the
+SPI `ili9341`, the glass shows the RAM's columns reversed, so TFT_eSPI's rotation 0 (MADCTL 0x48,
+MX | BGR) is upright on all three. `--buslog` records the bus's GPIO edges but not the decoded bytes.
+
+**Read-only parts on GPIOs.** A `max6675` answers a sketch that toggles SCLK and CS with
+`digitalWrite` and reads SO with `digitalRead` (Adafruit's MAX6675-library does): CS falling puts D15
+on SO, each SCLK falling edge after a rising one the next bit, MSB first, and CS rising lets SO float
+again (19-2235 Rev 1, Figures 1b and 2). The bits arrive through the board's GPIO input edges, so a
+read right after a write sees them with no time passing. Clocks while CS is high, and other pins, do
+nothing; several may share SCLK and SO with a CS each. A GP-SPI host reading it is not decoded yet.
 
 `--imu-motion 1` works on a bare board: the board stores the guest clock, and the sensor model
 samples the shared script at `cycle / CPU_HZ`, so a run is deterministic and a driver polling at any
 rate sees the same motion. `--buslog FILE` records the GPIO edges, the GP-SPI transactions and the
 decoded bytes of each CS pulse; without it nothing is recorded and no `[buslog]` line is printed.
+
+**ST7920 in serial mode.** `SCLK:MOSI:CS:st7920` wires the module's E (SCLK), R/W (SID) and RS (CS)
+pins, PSB low. It has no D/C line and its CS is active high, so a GP-SPI host's own select never
+reaches it: the board follows the CS GPIO itself, and takes the bits when it is high, toggled by
+software (U8g2's `_SW_SPI` constructors) or clocked by a GP-SPI host routed onto SCLK and MOSI (its
+`_HW_SPI` ones). Each transfer opens with 0xF8 (instruction) or 0xFA (data), then every byte as two,
+high nibble first (Sitronix ST7920 V4.0, "Serial interface", p. 26). Modelled: the basic and extended
+instruction sets (Function Set's RE, Extended Function Set's G, taken only while RE is already set,
+Display Control, Entry Mode, standby) and Set Graphic RAM Address, vertical then horizontal, with
+16-bit GDRAM writes (pp. 16-24). The glass shows GDRAM rows 0..31, words 0..7 on its upper half and
+8..15 on its lower half (Table 7, p. 15), while the display and graphics are both on. DDRAM, CGRAM and
+the character ROMs are not modelled, so text-mode writes show nothing; scroll and line reverse are
+ignored. `examples/custom-st7920-spi` draws with U8g2 either way.
 
 ## `none` — bare module
 

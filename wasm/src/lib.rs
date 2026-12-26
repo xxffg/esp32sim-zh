@@ -103,9 +103,10 @@ unsafe fn text<'a>(ptr: *const u8, len: usize) -> &'a str {
 }
 
 /// `board` is a CLI board name (atech14, waveshare-cam, waveshare-lcd4b,
-/// waveshare-amoled18-v2, none) for the ESP32-S3, `esp32` (the bare esp32dev module) or a classic
+/// waveshare-amoled18-v2, none) for the ESP32-S3, `esp32` (the bare esp32dev module), `wroom32`
+/// (the bare ESP32-WROOM-32 module, no PSRAM) or a classic
 /// board such as `ttgo-tdisplay` for the classic ESP32, `esp32c6`, `waveshare-c6-lcd147` or
-/// `xiao-esp32c6` for the C6, `esp32c3` for the C3, or `esp32p4` (rev < 3) or `esp32p4-rev3` for the
+/// `xiao-esp32c6` for the C6, `esp32c5` or `waveshare-c5-mini` for the C5, `esp32c3` for the C3, or `esp32p4` (rev < 3) or `esp32p4-rev3` for the
 /// P4, with `+c6` for its C6 co-processor, which are console-only and take no board, or
 /// `waveshare-p4-lcd35` for that P4 rev >= 3 board (its panel, touch and codec), or `esp32s31`
 /// (a bare module) or `mosaico` (the ESP-Mosaico: its flash, PSRAM and eFuse as the CLI's
@@ -122,17 +123,48 @@ unsafe fn text<'a>(ptr: *const u8, len: usize) -> &'a str {
 /// configuration is module-wide, not isolated between simultaneously live emulators.
 #[no_mangle]
 pub unsafe extern "C" fn esp32sim_new(board: *const u8, board_len: usize, flash_mb: u32, psram_mb: u32) -> *mut Emu {
-    std::panic::set_hook(Box::new(|info| log(&format!("[emu] panic: {}", info))));
     // SAFETY: The caller provides a readable board-name buffer for this call.
-    let board = unsafe { text(board, board_len) }.to_string();
-    let Some(flash_bytes) = mib_bytes(flash_mb.max(1)) else { log("[emu] flash size exceeds the supported memory range"); return std::ptr::null_mut() };
-    let Some(psram_bytes) = mib_bytes(psram_mb) else { log("[emu] PSRAM size exceeds the supported memory range"); return std::ptr::null_mut() };
+    let board = unsafe { text(board, board_len) };
+    new_emu(board, None, flash_mb, psram_mb).map_or(std::ptr::null_mut(), |e| Box::into_raw(Box::new(e)))
+}
+
+impl Emu {
+    /// An emulator around the caller's own board, for a downstream crate that keeps its device
+    /// models out of this tree: `chip` is `esp32`, `esp32s3` or `esp32c6` (the chips supported so
+    /// far), and the machine is set up as `esp32sim_new` sets up that chip's bare module, with
+    /// `board` in place of the bare board and the same flash and PSRAM rules. `None` on failure,
+    /// with the reason logged.
+    ///
+    /// The downstream cdylib depends on this crate, whose `esp32sim_*` exports it re-exports, and
+    /// adds its own constructor returning `Box::into_raw(Box::new(emu))`; `esp32sim_delete` frees
+    /// that pointer. As with `esp32sim_new`, keep one emulator alive at a time on WASM.
+    pub fn new_with_board(chip: &str, board: esp_soc::Board, flash_mb: u32, psram_mb: u32) -> Option<Emu> {
+        let selector = match chip { "esp32" => "esp32", "esp32s3" => "none", "esp32c6" => "esp32c6",
+            _ => { log(&format!("[emu] chip '{}' takes no caller board: esp32, esp32s3 or esp32c6", chip)); return None } };
+        new_emu(selector, Some(board), flash_mb, psram_mb)
+    }
+}
+
+/// `esp32sim_new`'s machine for `board`; `custom` replaces the board it selects (classic, S3, C6).
+fn new_emu(board: &str, mut custom: Option<esp_soc::Board>, flash_mb: u32, psram_mb: u32) -> Option<Emu> {
+    std::panic::set_hook(Box::new(|info| log(&format!("[emu] panic: {}", info))));
+    let board = board.to_string();
+    let Some(flash_bytes) = mib_bytes(flash_mb.max(1)) else { log("[emu] flash size exceeds the supported memory range"); return None };
+    let Some(psram_bytes) = mib_bytes(psram_mb) else { log("[emu] PSRAM size exceeds the supported memory range"); return None };
     let c6_board = if matches!(board.as_str(), "esp32c6" | "c6") {
         esp32c6::board::make_board("none")
     } else if matches!(board.as_str(), "none" | "bare") {
         None // Unqualified bare boards select the default S3.
     } else {
         esp32c6::board::make_board(&board)
+    };
+    // The ESP32-C5: `esp32c5` is the bare module; its boards are named like the CLI's `--board`.
+    let c5_board = if matches!(board.as_str(), "esp32c5" | "c5") {
+        esp32c5::board::make_board("none")
+    } else if matches!(board.as_str(), "none" | "bare") {
+        None
+    } else {
+        esp32c5::board::make_board(&board)
     };
     // The classic ESP32: `esp32` is the bare module (esp32dev); its boards are named like the CLI's
     // `--board` (ttgo-tdisplay). `none`/`bare` stay the S3's, so the classic factory is not asked.
@@ -147,17 +179,20 @@ pub unsafe extern "C" fn esp32sim_new(board: *const u8, board_len: usize, flash_
     let s31 = s31_board.is_some() || matches!(board.as_str(), "esp32s31" | "s31");
     let classic_board = if board == "esp32" {
         esp32::board::make_board("esp32dev")
-    } else if p4 || s31 || c6_board.is_some() || matches!(board.as_str(), "none" | "bare") {
+    } else if p4 || s31 || c6_board.is_some() || c5_board.is_some() || matches!(board.as_str(), "none" | "bare") {
         None
     } else {
         esp32::board::make_board(&board)
     };
     let m = if let Some(b) = classic_board {
         let mut m = esp32::machine([0x24, 0x6f, 0x28, 0, 0x11, 0x22], flash_bytes);
-        m.bus.board = b;
+        m.bus.board = custom.take().unwrap_or(b);
         m.bus.attach_board_devices();
         m.bus.set_flash_size(flash_bytes);
-        let classic_psram_bytes = if matches!(psram_mb, 0 | 4) {
+        let classic_psram_bytes = if m.bus.board.name() == "wroom32" {
+            if psram_mb != 0 { log("[emu] ESP32-WROOM-32 has no PSRAM; starting without PSRAM"); }
+            0
+        } else if matches!(psram_mb, 0 | 4) {
             psram_bytes
         } else {
             log("[emu] classic ESP32 PSRAM is 0 or 4 MiB; starting without PSRAM");
@@ -165,7 +200,7 @@ pub unsafe extern "C" fn esp32sim_new(board: *const u8, board_len: usize, flash_
         };
         if let Err(reason) = m.bus.set_psram_size(classic_psram_bytes) {
             log(&format!("[emu] {}", reason));
-            return std::ptr::null_mut();
+            return None;
         }
         m.console.mask = 2;
         prepare(&mut m);
@@ -200,17 +235,25 @@ pub unsafe extern "C" fn esp32sim_new(board: *const u8, board_len: usize, flash_
         m.bus.set_flash_size(flash_bytes);
         let inputs = if s31_board.is_some() { Some(esp32s31::soc::BoardInputs::mosaico_gd25q128()) }
             else { esp32s31::soc::BoardInputs::devkit_sized(flash_bytes) };
-        let Some(inputs) = inputs else { log(&format!("[emu] S31 flash of {} bytes: 1, 2, 4, 8 or 16 MiB", flash_bytes)); return std::ptr::null_mut(); };
-        if let Err(reason) = m.bus.set_board_inputs(inputs) { log(&format!("[emu] {}", reason)); return std::ptr::null_mut(); }
+        let Some(inputs) = inputs else { log(&format!("[emu] S31 flash of {} bytes: 1, 2, 4, 8 or 16 MiB", flash_bytes)); return None; };
+        if let Err(reason) = m.bus.set_board_inputs(inputs) { log(&format!("[emu] {}", reason)); return None; }
         if let Some(b) = s31_board { m.bus.board = b; }
         m.bus.attach_board_devices();
         m.bus.set_strap(0x10);
         m.console.mask = 2;
         prepare(&mut m);
         MachineKind::S31(Box::new(m))
+    } else if let Some(b) = c5_board {
+        let mut m = esp32c5::machine([0x10, 0x20, 0x30, 0x40, 0x50, 0x60], flash_bytes);
+        m.bus.board = b;
+        m.bus.attach_board_devices();
+        m.bus.set_flash_size(flash_bytes);
+        m.console.mask = 2;
+        prepare(&mut m);
+        MachineKind::C5(Box::new(m))
     } else if let Some(b) = c6_board {
         let mut m = esp32c6::machine([0xdc, 0x1e, 0xd5, 0x6e, 0x8c, 0xdc], flash_bytes);
-        m.bus.board = b;
+        m.bus.board = custom.take().unwrap_or(b);
         m.bus.attach_board_devices();
         m.bus.set_flash_size(flash_bytes);
         m.console.mask = 2;
@@ -218,7 +261,7 @@ pub unsafe extern "C" fn esp32sim_new(board: *const u8, board_len: usize, flash_
         MachineKind::C6(Box::new(m))
     } else {
         let mut m = esp32s3::machine([0x44, 0x1b, 0xf6, 0x75, 0xdc, 0xe0]);
-        let Some(b) = esp32s3::board::make_board(&board) else { log(&format!("[emu] unknown board '{}'", board)); return std::ptr::null_mut() };
+        let Some(b) = custom.take().or_else(|| esp32s3::board::make_board(&board)) else { log(&format!("[emu] unknown board '{}'", board)); return None };
         m.bus.board = b;
         m.bus.attach_board_devices();
         m.bus.set_flash_size(flash_bytes);
@@ -237,13 +280,13 @@ pub unsafe extern "C" fn esp32sim_new(board: *const u8, board_len: usize, flash_
         xtensa_lx7::jit::FETCH_RING.store(false, Relaxed);
         xtensa_lx7::jit::CACHE_SET_MASK.store(63, Relaxed);
     }
-    Box::into_raw(Box::new(Emu {
+    Some(Emu {
         m,
         out: Vec::new(), ethernet_out: Vec::new(), ble_out: String::new(), nat: None, nat_out: Vec::new(), nat_left: Vec::new(), netmon: false,
         booted: false, rom_loaded: false,
         #[cfg(target_arch = "wasm32")]
         jit: BrowserJit::default(),
-    }))
+    })
 }
 
 /// The co-processor as the CLI's `--coproc` makes it: a bare 4 MB ESP32-C6 with an Espressif-OUI MAC
@@ -496,7 +539,7 @@ pub unsafe extern "C" fn esp32sim_in_bin(e: *mut Emu, ptr: *const u8, len: usize
 }
 
 /// Select a scripted IMU motion before execution (0 = still, 1 = the 30 s handling script) on a
-/// board with an IMU model: the S3's `waveshare-amoled18-v2` (the fluidbox benchmark) and
+/// board with an IMU model: the S3's `cardputer-adv`, `waveshare-amoled18-v2` (the fluidbox benchmark) and
 /// `waveshare-amoled175`, or the S31's
 /// `mosaico` (its BMI270, the two BMM150 turning with it), as the CLI's `--imu-motion`. Returns 1
 /// if the board has none, the mode is unknown or the machine has executed an instruction.

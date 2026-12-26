@@ -5,7 +5,7 @@
 //! Adapter completion behavior is inferred;
 //! no hardware timing validation is claimed.
 pub use crate::crypto::{ClassicAes, ClassicRsa, ClassicSha};
-use crate::{timers::ClassicTimer, rmt::ClassicRmt, spi::ClassicGpSpi, ledc::ClassicLedc};
+use crate::{timers::{ClassicFrc, ClassicTimer}, rmt::ClassicRmt, spi::ClassicGpSpi, ledc::ClassicLedc};
 use crate::adc::ClassicAdc;
 use emu_core::{ClockDomain, ClockTree};
 use esp_periph::{
@@ -51,7 +51,9 @@ const SRC_UART0: usize = 34;
 const SRC_UART1: usize = 35;
 const SRC_UART2: usize = 36;
 const SRC_RTC_CORE: usize = 46;
-// IDF v5.5.4 interrupts.h:75,79: edge sources 58/62; source 57 is ETS_TIMER2.
+// IDF v5.5.4 interrupts.h:73-75,79 (v3.3 soc.h:383-384): FRC1/2 sources 56/57, edge sources 58/62.
+const SRC_TIMER1: usize = 56;
+const SRC_TIMER2: usize = 57;
 const SRC_TG0_T0_EDGE: usize = 58;
 const SRC_TG1_T0_EDGE: usize = 62;
 
@@ -640,12 +642,13 @@ impl ClassicUart {
         self.count_edges(data.len());
         self.0.wire_input(data);
     }
-    /// Release queued host bytes at the configured baud. Returns whether any moved.
+    /// Release queued host bytes and count the receive timeout at the configured baud. Returns whether the receive
+    /// interrupt level may have changed.
     pub fn advance(&mut self, cycles: u64, cpu_hz: u64) -> bool {
         let baud = self.0.classic_baud();
         self.0.advance(cycles, cpu_hz, baud)
     }
-    /// CPU cycles until the next queued byte is due, for the idle deadline.
+    /// CPU cycles until the next queued byte or the receive timeout is due, for the idle deadline.
     pub fn input_deadline(&self, cpu_hz: u64) -> Option<u64> { self.0.input_deadline(cpu_hz, self.0.classic_baud()) }
 }
 impl std::ops::Deref for ClassicUart {
@@ -874,6 +877,8 @@ pub struct Peripherals {
     pub spi_exec: bool,
     /// Either MCPWM group has its clock (DPORT PERIP_CLK_EN), so `tick` looks at them.
     mcpwm_on: bool,
+    /// Either legacy FRC timer is enabled (`FRC_ENABLE`), so `tick` and `cycles_until_timer` look at `frc`.
+    frc_on: bool,
     clock: ClockTree<1>,
     // Sixth-tick APB phase survives changes of the selected clock source.
     apb_phase: u64,
@@ -885,6 +890,7 @@ pub struct Peripherals {
     pub fe: crate::wifi::FrontEnd,
     pub adc: ClassicAdc,
     pub i2s: [crate::i2s::ClassicI2s; 2],
+    pub frc: ClassicFrc,
 }
 
 device_set! { Peripherals; clock: (clock) CPU_HZ, [(ClockDomain::RtcSlow, 1600)];
@@ -899,6 +905,7 @@ device_set! { Peripherals; clock: (clock) CPU_HZ, [(ClockDomain::RtcSlow, 1600)]
     0x4f "I2S0" (i2s[0]) => [32];
     0x6d "I2S1" (i2s[1]) => [33];
     0x46 "FE" (fe) => [];
+    0x47 "FRC_TIMER" optional (frc) => [SRC_TIMER1, SRC_TIMER2];
     0x4e "I2C_MST" (analog) => [];
     0x73 "WIFI_MAC" (wifi) => [SRC_WIFI_MAC];
     0x74 "WIFI_MAC" alias (wifi) delta 0x1000 => [];
@@ -948,6 +955,7 @@ impl Peripherals {
             autobaud_regs: 0,
             autobaud_clock_hz: 0,
             reg_update_in_id: false, // the classic chip has no UART_REG_UPDATE
+            rx_tout: Some(esp_periph::uart::ToutRegs::ESP32),
         };
         let mut gpio = ClassicGpio::new();
         gpio.gpio.strap = 0x13; // normal SPI-fast-flash boot, with ROM messages enabled
@@ -974,7 +982,7 @@ impl Peripherals {
             timg: [ClassicTimer::new(0), ClassicTimer::new(1)],
             i2c: [esp_periph::i2c::I2c::new_classic(), esp_periph::i2c::I2c::new_classic()],
             misc: Misc::new(),
-            spi_exec: false, mcpwm_on: false,
+            spi_exec: false, mcpwm_on: false, frc_on: false,
             clock: Self::new_clock(),
             apb_phase: 0,
             aes: ClassicAes::new(),
@@ -985,6 +993,7 @@ impl Peripherals {
             fe: crate::wifi::FrontEnd::default(),
             adc: ClassicAdc::new(),
             i2s: [crate::i2s::ClassicI2s::for_port(0), crate::i2s::ClassicI2s::for_port(1)],
+            frc: ClassicFrc::new(),
         };
         for uart in &mut p.uart { uart.write(0x20, 1 << 27); }
         p.sync_crypto();
@@ -1015,6 +1024,7 @@ impl Peripherals {
             0x43 => "SPI0",
             0x44 => "GPIO",
             0x46 => "FE",
+            0x47 => "FRC_TIMER",
             0x4e => "I2C_MST",
             0x73..=0x75 => "WIFI_MAC",
             0x48 => "RTCCNTL",
@@ -1138,6 +1148,7 @@ impl Peripherals {
                 && self.dport.ram.read(0xd0) & (1 << 2) == 0;
         }
         if matches!(addr >> 12, 0x3ff00 | 0x3ff56) { self.sync_rmt_outputs(); }
+        if addr >> 12 == 0x3ff47 { self.frc_on = self.frc.enabled(); }
     }
     /// GPIO input edges reach the pulse counter; its interrupt is cached like any optional device's.
     #[cold]
@@ -1162,11 +1173,12 @@ impl Peripherals {
             timer.tick(ticks);
             irq_changed |= before != timer.irq_sources();
         }
-        // Pace queued host bytes. Only when some UART has any (off the hot path); cpu_scale_half() is half reference
-        // ticks per CPU clock (12/6/3/2 = 40/80/160/240 MHz), so this is the current CPU clock.
-        if self.uart.iter().any(|u| u.has_queued()) {
-            let cpu_hz = self.uart_pace_hz();
-            for uart in self.uart.iter_mut() { irq_changed |= uart.advance(cycles, cpu_hz); }
+        if self.frc_on && self.frc.tick_apb(ticks) { self.refresh_optional(0x47); irq_changed = true; }
+        // Pace queued host bytes and count receive timeouts. Only when some UART has either (off the hot path).
+        // `cycles` are in the bus-time domain (`CPU_HZ`): the bus passes `cycles * cpu_scale_half() / 2`, whatever the CPU
+        // clock. (Counting them at the CPU clock ran the UART's line time 6x fast at 40 MHz and 1.5x at 160 MHz.)
+        if self.uart.iter().any(|u| u.needs_time()) {
+            for uart in self.uart.iter_mut() { irq_changed |= uart.advance(cycles, CPU_HZ); }
         }
         // MCPWM counts APB ticks like LEDC and RMT; its cached source follows the tick.
         if self.mcpwm_on {
@@ -1232,12 +1244,11 @@ impl Peripherals {
             *lines = self.dport.cpu_lines(core, &self.with_gpio_sources(core, &all));
         }
     }
-    /// The clock `tick`'s cycles run at for UART pacing (the current CPU clock).
-    fn uart_pace_hz(&self) -> u64 { 480_000_000 / self.cpu_scale_half().max(1) }
-    /// Cycles (of `tick`) until queued host UART input is due, so an idle core is not fast-forwarded past it.
+    /// Cycles (of `tick`) until queued host UART input or a receive timeout is due, so an idle core is not
+    /// fast-forwarded past it.
     pub fn uart_input_deadline(&self) -> Option<u64> {
-        if !self.uart.iter().any(|u| u.has_queued()) { return None; }
-        let hz = self.uart_pace_hz();
+        if !self.uart.iter().any(|u| u.needs_time()) { return None; }
+        let hz = CPU_HZ;
         self.uart.iter().filter_map(|u| u.input_deadline(hz)).min()
     }
     /// Whether a device advances with time without a deadline in `cycles_until_timer` (EX274): I2S
@@ -1264,6 +1275,9 @@ impl Peripherals {
             if let Some(t) = device.next_deadline() {
                 best = best.min(t.saturating_sub(1).saturating_mul(self.apb_divider()));
             }
+        }
+        if self.frc_on {
+            if let Some(c) = self.frc.apb_deadline_cycles(self.apb_divider()) { best = best.min(c); }
         }
         best.min(u64::from(u32::MAX)) as u32
     }
@@ -1405,7 +1419,7 @@ mod tests {
         p.uart[0].host_input(&data);
         assert_eq!(p.uart[0].rx_pending(), 128, "what fits is there at once");
         let mut got = Vec::new();
-        let per_byte = 480_000_000 / p.cpu_scale_half() * 10 / 115_200; // at the clock tick() paces with
+        let per_byte = CPU_HZ * 10 / 115_200; // tick()'s cycles are in the bus-time domain, CPU_HZ
         p.tick(per_byte * 10); // ten byte times pass with the FIFO still full: nothing more can enter
         assert_eq!(p.uart[0].rx_pending(), 128);
         for _ in 0..128 { got.push(p.read32(uart0) as u8); }
@@ -1800,7 +1814,7 @@ mod tests {
         assert_ne!(p.read32(0x3ff0_00ec) & (1 << SRC_GPIO), 0);
 
         p.write32(0x3ff0_0104 + 4 * SRC_UART0 as u32, 8);
-        p.write32(0x3ff4_000c, 1 << 8);
+        p.write32(0x3ff4_000c, 1 << 0);   // RXFIFO_FULL: a received byte raises it at once (RXFIFO_TOUT waits for the idle line)
         p.uart[0].host_input(b"x");
         assert_ne!(p.cpu_lines(0) & (1 << 8), 0);
 

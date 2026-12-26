@@ -3,7 +3,8 @@
 //! function stubs and probes, tracing and watchpoints, the web UI protocol, real-time pacing,
 //! image loading, reboot.
 use crate::observe::{Ctx, Observer, Wants};
-use crate::soc::{CoreState, RunUntil, Soc, SocBus, Stop};
+use crate::rotate::Rotation;
+use crate::soc::{CoreState, RunUntil, Soc, SocBus, Stop, StopRequest};
 use crate::web::WebServer;
 use crate::{elf, png};
 use emu_core::core::pc_bit;
@@ -14,7 +15,7 @@ mod modeled;
 mod web;
 
 #[derive(Clone, Debug)]
-pub enum ScriptAction { Gpio(u8, bool), Serial(String), Uart(usize, String), Stop, Touch(u16, u16, bool), TouchContact(u8, u16, u16, bool), Poke(u32, u32), TouchPad(u8, bool), Ble(String), Analog(u8, esp_periph::AnalogSource),
+pub enum ScriptAction { Gpio(u8, bool), Serial(String), Uart(usize, String), Stop, Touch(u16, u16, bool), TouchContact(u8, u16, u16, bool), Keypad(u8, bool), Poke(u32, u32), TouchPad(u8, bool), Ble(String), Analog(u8, esp_periph::AnalogSource), Power(crate::board::PowerInput),
     /// `waituart0 <timeout_s> <text>`: hold the rest of the script until UART0 prints `text` (or the
     /// timeout passes), then shift every later action by the time actually waited. Fields: text,
     /// timeout in cycles, the cycle the script placed it at.
@@ -174,6 +175,11 @@ pub struct Machine<S: Soc> {
     /// at waiti, batches that ran the whole grant, granted rounds, batches the bound refused, reserved.
     pub bb_stats: [u64; 8],
     run_steps: u64,
+    /// The host's request to end the run (`stop_request`), read where a run can end.
+    stop: StopRequest,
+    /// `--display-rotate`: how the panel `display()` shows is mounted, for `write_tft_png`, a script's
+    /// touches and the page's first view. The frames and touches on the web socket stay the panel's.
+    pub display_rotate: Option<Rotation>,
 }
 
 /// Default scheduling quantum; `Machine::quantum` can change it (not bit-exact with the default). q256: 256 on wasm32,
@@ -207,6 +213,8 @@ impl<S: Soc> Machine<S> {
             camera_input: None, net_tap: None, web: None, host: HostIo::default(), ws: WebState { last_push_cycles: 0, push_interval: 0, audio_sent: 0, ring_updates: 0, grid_updates: Vec::new(), px_pending: 0, px_sent: 0, px_deferred: false, px_sent_extra: Vec::new(), panels_announced: 0, cam_pushed: u64::MAX, cam_sent: false, gpio_trace: None, trace_gen: 0, trace_sent: 0, trace_state: false },
             rt: Realtime { enabled: false, wall_start: None, last_check: 0, behind: 0.0, resyncs: 0, speed: None, speed_mark: None, log: false, log_last: None, log_insns: (0, 0) },
             debug_rom: false, cost: None, model_accesses: Vec::new(), approximate_jit_timing: None, approximate_jit_frontiers: false, model_ready_at: vec![0; S::CORES], model_stop: None, model_attach_error: None,
+            stop: StopRequest::default(),
+            display_rotate: None,
         }
     }
 
@@ -217,6 +225,19 @@ impl<S: Soc> Machine<S> {
     /// Scheduling steps consumed by `run`, including idle skips, retained across reboots.
     /// This is the budget unit accepted by `run`, not the sum of retired core instructions.
     pub fn run_steps(&self) -> u64 { self.run_steps }
+    /// A handle a board, a BLE controller or another host thread can use to end `run` early
+    /// ([`StopRequest`]); every clone is the same request.
+    pub fn stop_request(&self) -> StopRequest { self.stop.clone() }
+    /// Take a pending stop request and end the run for it; `None` if another thread withdrew it
+    /// (`clear`) since `is_requested`. Out of line, so the scheduling loops keep only the load and
+    /// a branch not taken.
+    #[cold]
+    #[inline(never)]
+    fn requested_stop(&mut self) -> Option<Stop> {
+        if !self.stop.take() { return None; }
+        self.drain_console();
+        Some(Stop::Requested)
+    }
     /// Whether the chip reset that just stopped the run was the board's reset button (the page's
     /// Restart), not the firmware's doing. Reading it clears it.
     pub fn take_button_reset(&mut self) -> bool { std::mem::take(&mut self.button_reset) }
@@ -580,7 +601,12 @@ impl<S: Soc> Machine<S> {
         match trap {
             None => {}
             Some(Trap::Exception(_)) => { self.exceptions += 1; }
-            Some(Trap::Interrupt(irq)) => { self.interrupts += 1; self.irq_hist[core][(irq & 31) as usize] += 1; S::interrupt_taken(&mut self.bus, core, irq); }
+            Some(Trap::Interrupt(irq)) => {
+                self.interrupts += 1;
+                // A CLIC local ID (`riscv_rv32::exec::CLIC_IRQ_LOCAL`) is no CPU line: counted, not listed per line.
+                if let Some(n) = self.irq_hist[core].get_mut(irq as usize) { *n += 1; }
+                S::interrupt_taken(&mut self.bus, core, irq);
+            }
             Some(Trap::Unimplemented(p, raw)) => { if self.dbg.stop_on_unimplemented { return Some(Stop::Unimplemented(p, raw)); } }
             Some(Trap::Simcall) => return Some(Stop::Simcall(pc)),
             Some(Trap::Ebreak(p)) => { self.exceptions += 1; if !self.cores[core].has_trap_handler() { return Some(Stop::Ebreak(p)); } }
@@ -689,6 +715,7 @@ impl<S: Soc> Machine<S> {
         self.after_round(self.quantum);
         if self.bus.sw_reset() { self.drain_console(); return Some(Stop::SwReset); }
         if self.bus.cycles() >= self.max_cycles { self.drain_console(); return Some(Stop::Halted); }
+        if self.stop.is_requested() { if let Some(stop) = self.requested_stop() { return Some(stop); } }
         self.drain_console();
         None
     }
@@ -721,6 +748,9 @@ impl<S: Soc> Machine<S> {
             self.refresh_irq();
             if self.bus.sw_reset() { self.drain_console(); return Stop::SwReset; }
             if self.bus.cycles() >= self.max_cycles { self.drain_console(); return Stop::Halted; }
+            // Every round, idle skip, virtual-quantum run and round batch ends here, so a request a
+            // callback made in one ends the run within that round; no round is cut short for it.
+            if self.stop.is_requested() { if let Some(stop) = self.requested_stop() { return stop; } }
             for (i, state) in on.iter_mut().enumerate().take(S::CORES).skip(1) {
                 *state = match S::core_state(&self.bus, i) {
                     CoreState::Reset => { self.core_held[i] = true; false }
@@ -738,6 +768,11 @@ impl<S: Soc> Machine<S> {
                 // deadlines alone do not include CCOMPARE or host-script actions.
                 let limit = self.idle_chunk().min(max_insns - n).min(self.bus.cpu_cycles_for_bus(self.max_cycles - self.bus.cycles()));
                 let chunk = self.idle_budget(limit, &on);
+                // A skip passes the rounds that would have printed what waits; `--exit-on` may end the run on it.
+                if chunk > S::IDLE_CHUNK {
+                    self.drain_console();
+                    if self.bus.cycles() >= self.max_cycles { return Stop::Halted; }
+                }
                 for (i, &enabled) in on.iter().enumerate().take(S::CORES) { if enabled { self.cores[i].idle_advance(chunk as u32); } }
                 n += chunk;
                 self.run_steps += chunk;
@@ -767,7 +802,7 @@ impl<S: Soc> Machine<S> {
                 if k > 1 {
                     let total = (k * self.quantum) as u32;
                     let mut left = total;
-                    let mut stop = None;
+                    let (mut stop, mut asked) = (None, false);
                     self.bus.set_defer(true);
                     while left > 0 {
                         let (used, s) = self.step_blocks(busy, left);
@@ -775,11 +810,15 @@ impl<S: Soc> Machine<S> {
                         if s.is_some() { stop = s; break; }
                         if self.bus.take_deferred() { self.vq_stats[2] += 1; break; }
                         if self.cores[busy].waiting() { self.vq_stats[3] += 1; break; }
+                        // a VHCI hook can request a stop here (device writes are deferred out of the
+                        // run); the rest of the round then finishes the ordinary way
+                        if self.stop.is_requested() { asked = true; break; }
                     }
                     self.bus.set_defer(false);
                     let pos = (total - left) as u64;
                     self.vq_stats[0] += 1; self.vq_stats[1] += pos / self.quantum;
-                    if pos < 2 * self.quantum { self.vq_penalty = (self.vq_penalty * 2 + 1).min(255); self.vq_skip = self.vq_penalty; } else { self.vq_penalty = 0; }
+                    // a stop request is the host's, not a sign that virtual quanta do not pay here
+                    if !asked { if pos < 2 * self.quantum { self.vq_penalty = (self.vq_penalty * 2 + 1).min(255); self.vq_skip = self.vq_penalty; } else { self.vq_penalty = 0; } }
                     // A stopping instruction belongs to the unfinished round, even when it
                     // consumes its last slot. Preserve the ordinary path's pre-tick return.
                     let completed = if stop.is_some() { pos.saturating_sub(1) / self.quantum } else { pos / self.quantum };
@@ -1005,6 +1044,8 @@ impl<S: Soc> Machine<S> {
             }
             done += 1;
             if sleep { self.bb_stats[3] += 1; break; }
+            // a stop request ends the batch at this round's end, as a sleep does
+            if self.stop.is_requested() { break; }
             if open {
                 // batch-s1: the accesses may have moved a device deadline or a core's run state. Re-bound
                 // from this round's start (core 0 already counted it in `n`); the loop top would re-plan.
@@ -1043,8 +1084,9 @@ impl<S: Soc> Machine<S> {
     /// sees no difference between steps either (no observers, real-time pacing or display push).
     #[inline]
     pub fn idle_chunk(&self) -> u64 {
-        let skip = self.bus.idle_skip_limit();
-        if skip > S::IDLE_CHUNK && self.probes.0 == 0 && !self.rt.enabled && self.web.is_none() { skip } else { S::IDLE_CHUNK }
+        // asked last: a host that keeps the chunk must not pay for the limit in every idle round
+        if self.probes.0 != 0 || self.rt.enabled || self.web.is_some() { return S::IDLE_CHUNK; }
+        self.bus.idle_skip_limit().max(S::IDLE_CHUNK)
     }
 
     /// Positive idle advance bounded by device work, enabled cores' wakeups and host actions.
@@ -1072,7 +1114,8 @@ impl<S: Soc> Machine<S> {
     /// interrupt is never delivered late by the skip. Single-core chips only (the S3's second
     /// core is not scheduled here), and the unmodeled path only: a cost model is not consulted.
     /// Nothing else about a run changes: stubs, probes, observers, scripts and the console work
-    /// as in `run`; `max_cycles` is not consulted.
+    /// as in `run`; `max_cycles` is not consulted. A [`StopRequest`] ends the round it is made in
+    /// with `RunUntil::Requested`, after a host event of the same round has been returned.
     pub fn run_until_cycle(&mut self, target: u64) -> RunUntil {
         let quantum = if self.bus.board_ref().uses_gpio_waveform() {
             if self.has_timing_model() { return RunUntil::Stop(Stop::CostModelLifecycle { kind: LifecycleKind::Attach, reason: GPIO_WAVEFORM_TIMING_ERROR.into() }); }
@@ -1089,6 +1132,9 @@ impl<S: Soc> Machine<S> {
         let blocks = !self.probes.contains(Wants::INSN);
         let no_skip = self.probes.contains(Wants::NO_IDLE_SKIP);
         loop {
+            // after any host event of the round: the host forwards that first, and the request
+            // ends the next call before it runs anything
+            if self.stop.is_requested() && self.requested_stop().is_some() { return RunUntil::Requested; }
             let now = self.bus.cycles();
             if now >= target { return RunUntil::Reached; }
             if self.apply_script_events() { self.drain_console(); return RunUntil::Stop(Stop::Halted); }
@@ -1197,8 +1243,9 @@ impl<S: Soc> Machine<S> {
                 ScriptAction::Uart(n, text) => self.bus.uart_input(n, text.as_bytes()),
                 ScriptAction::Stop => { self.max_cycles = 0; stopped = true; }
                 ScriptAction::TouchPad(pin, touched) => self.bus.set_touch_input(pin, touched),
-                ScriptAction::Touch(x, y, d) => { self.bus.touch_input(x, y, d); }
-                ScriptAction::TouchContact(id, x, y, d) => { self.bus.touch_contact_input(id, x, y, d); }
+                ScriptAction::Touch(x, y, d) => { let (x, y) = self.script_point(x, y); self.bus.touch_input(x, y, d); }
+                ScriptAction::TouchContact(id, x, y, d) => { let (x, y) = self.script_point(x, y); self.bus.touch_contact_input(id, x, y, d); }
+                ScriptAction::Keypad(key, down) => self.bus.keypad_input(key, down),
                 ScriptAction::Poke(a, v) => { let _ = self.bus.write32_unpriced(a, v); }
                 ScriptAction::Analog(pin, mut src) => {
                     // a waveform plays from when it is applied: a `waituart0` before it moves `t`, so the start moves too
@@ -1207,9 +1254,17 @@ impl<S: Soc> Machine<S> {
                 }
                 ScriptAction::WaitUart0(..) => {}
                 ScriptAction::Ble(command) => { if let Err(error) = self.bus.ble_command(&command) { eprintln!("[ble] {error}"); } }
+                ScriptAction::Power(input) => { if !self.bus.power_input(input) { eprintln!("[script] power: board {} takes no {input:?}", self.bus.board_ref().name()); } }
             }
         }
         stopped
+    }
+
+    /// The panel's point under a script's touch, which with `--display-rotate` is a point of the turned
+    /// view. The size is the frame's at this moment: some boards' frames follow MADCTL.
+    fn script_point(&self, x: u16, y: u16) -> (u16, u16) {
+        let Some(rotate) = self.display_rotate else { return (x, y) };
+        self.bus.board_ref().display().map_or((x, y), |(w, h, _, _)| rotate.panel_point(x, y, w, h))
     }
 
     #[inline]
@@ -1271,7 +1326,8 @@ impl<S: Soc> Machine<S> {
 
     // ------------------------------------------------------------------ scripts
     /// Parse a script: one action per line, `<seconds> <cmd> [args]`.
-    ///   press <pin> [ms]   release <pin>   gpio <pin> <0|1>   serial <text...>   knob <cw|ccw> [detents]   touch <x> <y> <0|1> [id]   poke <addr> <value>   stop
+    ///   press <pin> [ms]   release <pin>   gpio <pin> <0|1>   serial <text...>   knob <cw|ccw> [detents]   touch <x> <y> <0|1> [id]   keypad <key> <down|up>   poke <addr> <value>   stop
+    ///   power battery <mV> <percent>|battery none|usb <0|1>|key <0|1>
     /// Pins are numbers or the board's names (`btn1`, `sw`, ...); buttons/encoder are active-low with pull-ups (release = 1).
     pub fn load_script(&mut self, text: &str) -> Result<(), String> {
         self.load_script_with_uart_eol(text, "\n")
@@ -1301,6 +1357,18 @@ impl<S: Soc> Machine<S> {
                     // an optional contact number: `touch x y 1 1` is a second finger; a `#` starts an end-of-line comment
                     let id: u8 = match p.next().filter(|v| !v.starts_with('#')) { Some(v) => v.parse().map_err(|_| format!("line {}: touch contact '{}' is not a number", ln + 1, v))?, None => 0 };
                     ev.push((c, if id == 0 { ScriptAction::Touch(x, y, d) } else { ScriptAction::TouchContact(id, x, y, d) })); }
+                "keypad" => {
+                    let mut args = rest.split_whitespace();
+                    let name = args.next().ok_or_else(|| format!("line {}: keypad <key> <down|up>", ln + 1))?;
+                    let down = match args.next() {
+                        Some("down") => true,
+                        Some("up") => false,
+                        _ => return Err(format!("line {}: keypad <key> <down|up>", ln + 1)),
+                    };
+                    if args.next().is_some_and(|v| !v.starts_with('#')) { return Err(format!("line {}: keypad takes a key and one state", ln + 1)); }
+                    let key = board.keypad_key(name).ok_or_else(|| format!("line {}: unknown keypad key {:?} on {}", ln + 1, name, board.name()))?;
+                    ev.push((c, ScriptAction::Keypad(key, down)));
+                }
                 "touchpad" => {
                     let mut p = rest.split_whitespace(); let pn = pin(p.next().unwrap_or(""))?;
                     if !self.bus.has_touch_pad(pn) { return Err(format!("line {}: GPIO {} has no capacitive touch pad on this chip", ln + 1, pn)); }
@@ -1336,6 +1404,7 @@ impl<S: Soc> Machine<S> {
                     if !self.bus.ble_enabled() { return Err(format!("line {}: BLE requires --ble with the application ELF, or C3 --ble full", ln + 1)); }
                     ev.push((c, ScriptAction::Ble(rest.to_string())));
                 },
+                "power" => ev.push((c, ScriptAction::Power(rest.parse().map_err(|e| format!("line {}: {e}", ln + 1))?))),
                 "stop" => ev.push((c, ScriptAction::Stop)),
                 "waituart0" => { let mut p = rest.splitn(2, char::is_whitespace); let to: f64 = p.next().and_then(|x| x.parse().ok()).ok_or_else(|| format!("line {}: waituart0 <timeout_s> <text>", ln + 1))?;
                                  let text = p.next().unwrap_or("").trim().to_string(); if text.is_empty() { return Err(format!("line {}: waituart0 needs text", ln + 1)); }
@@ -1390,10 +1459,13 @@ impl<S: Soc> Machine<S> {
         s
     }
 
-    /// Save the board's display (scaled) as PNG.
+    /// Save the board's display (scaled) as PNG, turned as `display_rotate` says. The scale goes by the
+    /// panel's own width, so the turned picture is the same picture.
     pub fn write_tft_png(&self, path: &str, scale: usize) -> std::io::Result<()> {
         let Some((w, h, px, _)) = self.bus.board_ref().display() else { return Err(std::io::Error::other("this board has no display")) };
-        png::write_png_rgb565(path, &px, w as usize, h as usize, if w > 200 { 1 } else { scale })
+        let scale = if w > 200 { 1 } else { scale };
+        let (w, h, px) = match self.display_rotate { Some(rotate) => rotate.view(w, h, px), None => (w, h, px) };
+        png::write_png_rgb565(path, &px, w as usize, h as usize, scale)
     }
     pub fn write_gram_png(&self, path: &str) -> std::io::Result<()> {
         let Some((px, cols, rows)) = self.bus.board_ref().gram() else { return Err(std::io::Error::other("this board has no TFT")) };

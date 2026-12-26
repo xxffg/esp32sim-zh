@@ -46,6 +46,10 @@ pub struct ApConfig {
     /// the network's clock at power-on, seconds since 1970 (`epoch=`); without it the host's clock
     /// at the first SNTP answer
     pub epoch_s: Option<u64>,
+    /// the station's address on the network, its gateway and DNS server beside it on the /24
+    /// (`--net nat,station=`, `VirtualNet::set_station_ip`); without it 10.0.2.15. Like `epoch_s`,
+    /// the network's: only the first access point's counts
+    pub sta_ip: Option<[u8; 4]>,
 }
 
 impl ApConfig {
@@ -57,7 +61,7 @@ impl ApConfig {
     fn parse_spec(spec: &str) -> Result<(Self, bool), String> {
         let mut given = false;
         let mut cfg = Self {
-            ssid: "esp32sim".into(), bssid: [0x02, 0x53, 0x49, 0x4d, 0x00, 0x01], channel: 6, psk: None, epoch_s: None,
+            ssid: "esp32sim".into(), bssid: [0x02, 0x53, 0x49, 0x4d, 0x00, 0x01], channel: 6, psk: None, epoch_s: None, sta_ip: None,
         };
         if spec.is_empty() { return Ok((cfg, false)); }
         for entry in spec.split(',') {
@@ -690,7 +694,8 @@ impl StationLink {
     /// `attach` with a fresh access point for `cfg` and network, logging as `debug` says.
     pub fn attach_new(&mut self, cfg: ApConfig, nat: Option<crate::nat::Nat>, debug: &crate::DebugFlags) {
         let mut net = crate::net::VirtualNet::new(debug.has("net"));
-        net.nat = nat;
+        if let Some(ip) = cfg.sta_ip { net.set_station_ip(ip); }
+        net.set_nat(nat);
         net.epoch_us = cfg.epoch_s.map(|s| s.saturating_mul(1_000_000));
         self.attach(Some(VirtualAp::new(cfg, debug.has("wifi-frames"))), Some(net));
     }
@@ -712,7 +717,7 @@ impl StationLink {
         }
         let net = self.net.as_mut().ok_or("no virtual network: attach the access point or a station first")?;
         if let Some(old) = net.nat.as_mut() { old.abort_all(); }
-        net.nat = nat;
+        net.set_nat(nat);
         net.local_ntp = local_ntp;
         Ok(())
     }
@@ -944,6 +949,29 @@ impl StationLink {
             if !s.idle_at(now_us) { return self.in_rx_gap(now_us); }
         }
         self.in_rx_gap(now_us) || self.aps.is_empty() || (self.aps.iter().all(|ap| ap.idle_at(now_us)) && self.eth_rx.is_empty())
+    }
+
+    /// A NAT that is stepped has a flow or a listener (`Nat::engaged`): the host may answer at any
+    /// moment. A bus asks this first, as it is asked in every idle round for as long as that lasts.
+    #[inline]
+    pub fn host_may_answer(&self) -> bool {
+        !self.relay && self.net.as_ref().and_then(|net| net.nat.as_ref()).is_some_and(|nat| nat.engaged())
+    }
+
+    /// The first time (us) the link may have something to do by itself, if the guest sends nothing
+    /// before: a beacon or timer of the access points or the virtual station, or the NAT's next look
+    /// at the host. 0 while a frame waits for the ring, or the host for the guest: a NAT with a flow
+    /// or a `--hostfwd` listener runs on the host's clock, so idle time must not race ahead of it.
+    /// `u64::MAX` when only the guest can start something. It must follow every timer `next_rx` and
+    /// `net_step` have; what is due is still done by the first round that reaches it.
+    pub fn quiet_until(&self) -> u64 {
+        if !self.air { return u64::MAX; }
+        // without a NAT the virtual network only answers what the station sends (`VirtualNet::poll`)
+        let nat = self.net.as_ref().and_then(|net| net.nat.as_ref()).filter(|_| !self.relay);
+        if self.host_may_answer() { return 0; }
+        if !self.eth_rx.is_empty() || !self.eth_tx.is_empty() || self.sta_nat.is_some() || self.aps.iter().any(|ap| !ap.queue.is_empty()) { return 0; }
+        let nat = nat.map(|_| self.net_polled_us + NET_POLL_US);
+        self.aps.iter().map(|ap| ap.wake_us).chain(self.sta.as_ref().map(|s| s.idle_until())).chain(nat).min().unwrap_or(u64::MAX)
     }
 
     /// The next frame for the station's receive ring, if one is due: the access point's beacons

@@ -79,7 +79,13 @@ impl Soc for Esp32 {
 impl esp_soc::SocBus for SocBus {
     fn set_psram_size(&mut self, bytes: usize) -> Result<(), String> { self.configure_psram(bytes) }
     fn enable_ble(&mut self, elf: &esp_soc::elf::Elf) -> Result<(), String> {
-        self.ble.enable(&elf.by_name, elf.symbol_sizes.get("esp_bt_controller_init").copied().unwrap_or(0), &<Self as esp_soc::ble::vhci::VhciBus>::abi())
+        // `Ble::enable` replaces the hooks only when it succeeds: the old trampoline's code goes back
+        // then, and a refused ELF leaves the flash and the old hooks' copy as they were.
+        let saved = self.ble.original_flash.take();
+        let result = self.ble.enable(&elf.by_name, elf.symbol_sizes.get("esp_bt_controller_init").copied().unwrap_or(0), &<Self as esp_soc::ble::vhci::VhciBus>::abi());
+        self.ble.original_flash = saved;
+        if result.is_ok() { self.restore_flash_patch(); }
+        result
     }
     fn ble_enabled(&self) -> bool { !self.ble.hooks.is_empty() }
     fn ble_pending_commands(&self) -> usize { self.ble.session.pending_commands() }
@@ -133,11 +139,11 @@ impl esp_soc::SocBus for SocBus {
         if !self.pins_active { return timer; }
         timer.into_iter().chain(self.board.next_deadline().map(|n| self.cpu_cycles_for_bus(n.saturating_sub(self.cycles)).max(1))).min()
     }
-    /// EX274. `next_deadline` covers the timer groups, LEDC, RMT, queued UART input, a held UART
-    /// interrupt and the board (whose contract is to report every autonomous transition); the
-    /// devices it does not cover, and the deep-sleep timer wake, keep the chunk while they run.
-    /// `cycles_until_timer` saturates at `u32::MAX` bus cycles and reads that as no timer, so the
-    /// skip stays below it.
+    /// EX274. `next_deadline` covers the timer groups, the legacy FRC timers, LEDC, RMT, queued
+    /// UART input, a held UART interrupt and the board (whose contract is to report every
+    /// autonomous transition); the devices it does not cover, and the deep-sleep timer wake, keep
+    /// the chunk while they run. `cycles_until_timer` saturates at `u32::MAX` bus cycles and reads
+    /// that as no timer, so the skip stays below it.
     fn idle_skip_limit(&self) -> u64 {
         if self.deep_sleep || self.periph.untimed_activity() { return 0; }
         self.cpu_cycles_for_bus(u64::from(u32::MAX >> 1))
@@ -169,11 +175,15 @@ impl esp_soc::SocBus for SocBus {
     }
     fn flash_len(&self) -> usize { self.flash.len() }
     fn flash_patch(&self) -> Option<(usize, &[u8])> { self.ble.original_flash.as_ref().map(|(off, bytes)| (*off, bytes.as_slice())) }
+    fn restore_flash_patch(&mut self) {
+        if let Some((off, len)) = self.ble.restore_flash(&mut self.flash) { self.flash_written(off, len); }
+    }
     fn boot_app(&mut self, _app_off: usize) -> Result<u32, String> {
         Err("boot from ROM on the classic ESP32".into())
     }
     fn reboot(&mut self, mac: [u8; 6]) -> u32 {
         self.deep_sleep = false;
+        self.pif_zero_reads = 0;
         self.reset_psram();
         self.ble.restore_flash(&mut self.flash);
         self.ble.reset(self.cycles, periph::CPU_HZ);
@@ -318,6 +328,8 @@ impl esp_soc::SocBus for SocBus {
     }
     fn set_flash_size(&mut self, bytes: usize) {
         self.flash = vec![0xff; bytes];
+        #[cfg(not(target_arch = "wasm32"))]
+        self.publish_flash();
         let cap = bytes.trailing_zeros() as u8;
         self.periph.spi0.0.jedec[2] = cap;
         self.periph.spi1.0.jedec[2] = cap;
@@ -339,6 +351,9 @@ impl esp_soc::SocBus for SocBus {
         }
         if self.periph.rmt.tx_count != 0 {
             lines.push(format!("[emu] rmt: {} transmissions", self.periph.rmt.tx_count));
+        }
+        if (self.periph.misc.log_all || self.periph.misc.log_unknown) && self.pif_zero_reads != 0 {
+            lines.push(format!("[periph] unmapped PIF zero-reads: {}", self.pif_zero_reads));
         }
         let wifi = self.periph.wifi.link.report();
         if !wifi.is_empty() { lines.push(wifi); }

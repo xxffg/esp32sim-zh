@@ -4,7 +4,7 @@ use crate::periph::{Peripherals, PERIPH_BASE, PERIPH_END};
 use crate::board::Board;
 mod dma;
 pub use dma::{DmaDescriptorFault, DmaDescriptorWord};
-use dma::Spi2DmaCompletion;
+use dma::{Spi2DmaCompletion, SpiTxFifo};
 #[cfg(test)]
 use dma::SPI2_DMA_DESCRIPTOR_STEP_BUDGET;
 use xtensa_lx7::bus::{Bus, Fault};
@@ -60,6 +60,7 @@ pub struct SocBus {
     /// Experimental register-derived SPI2 wire timing; disabled for baseline runs.
     pub spi2_timing: bool,
     spi2_scheduled: Option<(u64, Spi2DmaCompletion)>,
+    spi_tx_fifo: [SpiTxFifo; crate::periph::GDMA_CHANNELS],
     spi2_pins: Option<esp_soc::board::SpiPins>,
     /// SPI3's DMA descriptor fault and routes, as SPI2's above (no wire timing).
     pub spi3_dma_fault: Option<DmaDescriptorFault>,
@@ -68,6 +69,10 @@ pub struct SocBus {
     pub irq_dirty: bool,
     /// A UART interrupt enable was written: its level is presented after the delivery latency (see `periph_write_inner`).
     ena_latency: esp_periph::uart::EnaLatency,
+    /// Some UART may need time (`Uart::needs_time`: queued host bytes or a receive timeout counting). Set where that can
+    /// start (host input, a UART register write, wire bytes) and recomputed by `pace_uart_input`, so a tick with no
+    /// UART in use tests one flag instead of every UART (as on the C3, C6, C5 and P4).
+    pub(crate) uart_busy: bool,
     /// GPIO edges for observers, while one wants them: (cycle, pin, level)
     pub gpio_events: Option<Vec<(u64, u8, bool)>>,
     pub debug: esp_soc::DebugFlags,
@@ -180,7 +185,12 @@ static BUS_EPOCHS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::
 const UART_FIFOS: [u32; 3] = [0x6000_0000, 0x6001_0000, 0x6002_e000];
 
 impl SocBus {
-    pub(crate) fn cancel_spi2_timing(&mut self) { self.spi2_scheduled = None; self.spi2_pins = None; self.spi3_pins = None; }
+    pub(crate) fn cancel_spi2_timing(&mut self) {
+        self.spi2_scheduled = None;
+        self.spi2_pins = None;
+        self.spi3_pins = None;
+        self.spi_tx_fifo = Default::default();
+    }
 
     pub fn new(flash_size: usize, psram_size: usize, mac: [u8; 6]) -> Self { Self::with_sizes(flash_size, psram_size, mac) }
     pub fn with_sizes(flash_size: usize, psram_size: usize, mac: [u8; 6]) -> Self {
@@ -188,8 +198,8 @@ impl SocBus {
             ble: Default::default(),
             sram: vec![0; SRAM_SIZE], irom: vec![0; (IROM_MASK_HIGH - IROM_MASK_LOW) as usize], drom: vec![0; (DROM_MASK_HIGH - DROM_MASK_LOW) as usize],
             rtc_fast: vec![0; 8192], rtc_slow: vec![0; 8192], flash: vec![0xff; flash_size], psram: vec![0; psram_size],
-            mmu: [MMU_INVALID; MMU_ENTRIES], periph: Peripherals::new(mac), board: Box::new(crate::board::Atech14::new()), uart_pins: false, cycles: 0, last_fault: None, spi2_dma_fault: None, irq_dirty: false, ena_latency: Default::default(), gpio_events: None, debug: Default::default(), board_edges: true,
-            spi2_timing: false, spi2_scheduled: None, spi2_pins: None, spi3_dma_fault: None, spi3_pins: None,
+            mmu: [MMU_INVALID; MMU_ENTRIES], periph: Peripherals::new(mac), board: Box::new(crate::board::Atech14::new()), uart_pins: false, cycles: 0, last_fault: None, spi2_dma_fault: None, irq_dirty: false, ena_latency: Default::default(), uart_busy: false, gpio_events: None, debug: Default::default(), board_edges: true,
+            spi2_timing: false, spi2_scheduled: None, spi_tx_fifo: Default::default(), spi2_pins: None, spi3_dma_fault: None, spi3_pins: None,
             tlb: vec![TlbEntry::EMPTY; TLB_SIZE], page_ver: Vec::new(), ver_base: [0; 7], flash_epoch: BUS_EPOCHS.fetch_add(1, std::sync::atomic::Ordering::Relaxed) << 32, code_blk: Vec::new(), tick_pending: 0, tick_budget: 0, defer_mmio: false, mmio_deferred: false, vq_violations: 0,
             approximate_cache: None, approximate_cache_pending: 0, approximate_cache_fast_internal: false, approximate_cache_inline: false,
             approximate_cache_yield_miss: false, usb_host: false,
@@ -553,22 +563,21 @@ impl SocBus {
         if a == PERIPH_BASE + 0x25_000 && v & (1 << 24) != 0 {
             self.spi3_dma_fault = None;
         }
-        // GDMA block: OUT_RST (0x60) or an OUT_LINK START/RESTART (0x80) on the
-        // scheduled SPI2 source channel discards the transaction: the payload was
-        // snapshotted for a chain that no longer exists, so hardware-model semantics
-        // are abort without TRANS_DONE. OUT_LINK STOP only stops later fetches and
-        // plain W1C interrupt clears or configuration writes never cancel.
-        if let Some((_, completion)) = &self.spi2_scheduled {
-            if a >= PERIPH_BASE + 0x3f_000 && a < PERIPH_BASE + 0x3f_000 + crate::periph::GDMA_CH_STRIDE * crate::periph::GDMA_CHANNELS as u32 {
-                let offset = a & 0xfff;
-                let (channel, register) = ((offset / crate::periph::GDMA_CH_STRIDE) as usize, offset % crate::periph::GDMA_CH_STRIDE);
-                if channel == completion.channel
-                    && ((register == 0x60 && v & 1 != 0) || (register == 0x80 && v & ((1 << 21) | (1 << 22)) != 0))
-                {
-                    if self.periph.spi2.log { eprintln!("[spi2] DMA source reset/rebound: aborting scheduled transfer"); }
-                    self.spi2_scheduled = None;
-                    self.periph.spi2.fail_dma_tx();
-                }
+        // ESP-IDF v5.5.4 soc/esp32s3/register/soc/gdma_reg.h:
+        // 563 (OUT_CONF0), 600 (OUT_RST); 924 (OUT_LINK), 934 (RESTART), 940 (START);
+        // 1037 (OUT_PERI_SEL), 1042 (PERI_OUT_SEL mask).
+        // ESP32-S3 TRM §30.5.6.2: linking a new TX buffer preserves queued bytes.
+        if a >= PERIPH_BASE + 0x3f_000 && a < PERIPH_BASE + 0x3f_000 + crate::periph::GDMA_CH_STRIDE * crate::periph::GDMA_CHANNELS as u32 {
+            let offset = a & 0xfff;
+            let (channel, register) = ((offset / crate::periph::GDMA_CH_STRIDE) as usize, offset % crate::periph::GDMA_CH_STRIDE);
+            let link_start = register == 0x80 && v & ((1 << 21) | (1 << 22)) != 0;
+            let discard_fifo = (register == 0x60 && v & 1 != 0)
+                || (register == 0xa8 && v & 0x3f != self.periph.gdma.out[channel].peri_sel);
+            if discard_fifo { self.spi_tx_fifo[channel] = SpiTxFifo::default(); }
+            if (discard_fifo || link_start) && self.spi2_scheduled.as_ref().is_some_and(|(_, c)| c.channel == channel) {
+                if self.periph.spi2.log { eprintln!("[spi2] DMA source reset/rebound: aborting scheduled transfer"); }
+                self.spi2_scheduled = None;
+                self.periph.spi2.fail_dma_tx();
             }
         }
         let old_input = self.periph.gpio.input;
@@ -599,6 +608,8 @@ impl SocBus {
         if let Some(port) = match a { 0x60000000 => Some(0), 0x60010000 => Some(1), 0x6002e000 => Some(2), _ => None } {
             if self.uart_pins { self.board.uart_tx(self.cycles, self.periph.uart_route(port), v as u8); }
         }
+        // A write that enables the receive timeout while bytes wait starts its count (`Uart::needs_time`).
+        if let Some(i) = UART_FIFOS.iter().position(|&f| f == a & !0xfff) { if self.periph.uart[i].needs_time() { self.uart_busy = true; } }
         self.complete_spi2_dma();
         self.deliver_spi2_transfer();
         self.complete_spi3_dma();
@@ -913,12 +924,15 @@ impl Bus for SocBus {
 impl SocBus {
     fn cadence_active(&self) -> bool {
         let p = &self.periph;
-        p.i2s0.active() || p.i2s1.active()
+        // A controller that only transmits has a deadline, its next frame (`i2s_tx_deadline`), and
+        // so has the GDMA channel that feeds it.
+        let tx_only = [p.i2s0.tx_deadline().is_some(), p.i2s1.tx_deadline().is_some()];
+        (p.i2s0.active() && !tx_only[0]) || (p.i2s1.active() && !tx_only[1])
             || p.lcd_cam.cam_active() || p.lcd_cam.lcd_running()
             // EX157: a running GDMA IN channel is passive. Its only producers are the camera
             // (capture or VSYNC enabled), AES (dma_pending) and mem-to-mem (needs the OUT side running),
             // all listed here, so an armed-but-idle receive channel does not hold the cadence.
-            || p.gdma.out.iter().any(|c| c.running)
+            || p.gdma.out.iter().any(|c| c.running && !matches!((c.peri_sel, tx_only), (3, [true, _]) | (4, [_, true])))
             || p.wifi.link.on_air() || p.wifi.link.has_net() || !p.wifi.tx_pending.is_empty()
             || p.aes.dma_pending || p.sha.dma_pending
             || p.spi2.has_pending_transfer() || p.spi2.dma_tx_pending.is_some()
@@ -929,11 +943,18 @@ impl SocBus {
             || p.usb.int_ena & (1 << 1) != 0
     }
 
+    /// Cycles from the last flush to the next audio frame of a controller that only transmits.
+    #[inline]
+    fn i2s_tx_deadline(&self) -> Option<u64> {
+        match (self.periph.i2s0.tx_deadline(), self.periph.i2s1.tx_deadline()) { (Some(a), Some(b)) => Some(a.min(b)), (a, b) => a.or(b) }
+    }
+
     /// Refresh the cached deadline after host-side device configuration changes.
     /// Pending elapsed cycles are retained and count toward the new threshold.
     pub fn refresh_tick_budget(&mut self) {
         let cap = if self.cadence_active() { MAX_TICK_DEFER } else { QUIET_TICK_DEFER };
         let mut budget = self.periph.cycles_until_timer().clamp(1, cap);
+        if let Some(frame) = self.i2s_tx_deadline() { budget = budget.min(frame.clamp(1, u64::from(cap)) as u32); }
         if let Some((deadline, _)) = &self.spi2_scheduled {
             let until = u64::from(self.tick_pending).saturating_add(deadline.saturating_sub(self.cycles));
             budget = budget.min(until.clamp(1, u64::from(MAX_TICK_DEFER)) as u32);
@@ -944,9 +965,9 @@ impl SocBus {
                 .clamp(1, u64::from(cap));
             budget = budget.min(until_deadline as u32);
         }
-        // Queued host UART bytes are released at the line rate: flush by the next byte time (counted, like the UART's
-        // credit, from the last flush).
-        if self.periph.uart.iter().any(|u| u.has_queued()) {
+        // Queued host UART bytes are released at the line rate, and a receive timeout expires at its bit time: flush
+        // by then (counted, like the UART's credit and idle time, from the last flush).
+        if self.uart_busy {
             if let Some(due) = esp_periph::uart::input_deadline(self.periph.uart.iter().zip(self.uart_bauds()), crate::periph::CPU_HZ) {
                 budget = budget.min(due.clamp(1, u64::from(cap)) as u32);
             }
@@ -956,12 +977,13 @@ impl SocBus {
 
     /// Each UART's configured baud rate, for pacing queued host input.
     fn uart_bauds(&self) -> [Option<u32>; 3] { std::array::from_fn(|port| self.periph.uart_route(port).baud) }
-    /// Release host bytes queued by `uart_input` at the configured baud rate.
+    /// Release host bytes queued by `uart_input` at the configured baud rate, and count receive timeouts.
     #[cold]
     #[inline(never)]
     fn pace_uart_input(&mut self, cycles: u32) {
         let bauds = self.uart_bauds();
         self.irq_dirty |= esp_periph::uart::pace_input(self.periph.uart.iter_mut().zip(bauds), cycles as u64, crate::periph::CPU_HZ);
+        self.uart_busy = self.periph.uart.iter().any(|u| u.needs_time());
     }
 
     /// Bus cycles at which the current peripheral clock started (deferred ticks excluded).
@@ -991,11 +1013,12 @@ impl SocBus {
         // Reads may flush before the periodic backstop. Refresh for either edge
         // of a clocked source, without breaking every block that polls MMIO.
         self.irq_dirty |= self.periph.tick(cycles as u64);
-        if self.periph.uart.iter().any(|u| u.has_queued()) { self.pace_uart_input(cycles); }
+        if self.uart_busy { self.pace_uart_input(cycles); }
         if self.uart_pins {
             for input in self.board.uart_rx(self.cycles) {
                 self.periph.uart_pin_input(&input);
                 self.irq_dirty = true;
+                self.uart_busy = true;   // the receive timeout counts from these bytes
             }
         }
         if self.board_edges { self.irq_dirty |= esp_soc::gpio::drain_board_inputs(&mut *self.board, &mut self.periph.gpio, &mut self.gpio_events, self.cycles); }

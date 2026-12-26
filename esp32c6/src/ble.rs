@@ -100,6 +100,7 @@ enum Receive {
 #[derive(Default)]
 pub struct Ble {
     pub session: Session,
+    /// The keys of `kinds`, sorted: `intercept` binary-searches it before it hashes (EX280).
     pub hooks: Vec<u32>,
     kinds: HashMap<u32, Hook>,
     symbols: HashMap<&'static str, u32>,
@@ -117,6 +118,8 @@ pub struct Ble {
 }
 
 impl Ble {
+    /// New hooks over `symbols`; they keep no copy of a trampoline the old ones left in the flash, so
+    /// put that back first (`SocBus::enable_ble` does, through `SocBus::restore_flash_patch`).
     pub fn enable(&mut self, symbols: &HashMap<String, u32>, init_size: u32, idf_version: &str) -> Result<(), String> {
         let get = |name: &str| symbols.get(name).copied().ok_or_else(|| format!("BLE requires ELF symbol {name}"));
         let entry = get("esp_bt_controller_init")?;
@@ -153,6 +156,7 @@ impl Ble {
         next.kinds.insert(base + INIT_NEXT, Hook::InitNext);
         next.kinds.insert(base + TASK_NEXT, Hook::TaskNext);
         next.hooks = next.kinds.keys().copied().collect();
+        next.hooks.sort_unstable();
         next.lines = std::mem::take(&mut self.lines);
         *self = next;
         Ok(())
@@ -437,7 +441,16 @@ fn code(bus: &mut SocBus, pc: u32) -> bool {
     pc & 1 == 0 && ((FLASH_LOW..FLASH_HIGH).contains(&pc) || (SRAM_LOW..SRAM_HIGH).contains(&pc)) && bus.fetch(pc).is_ok()
 }
 
+/// The substitution at the core's pc, if there is one. The machine asks at every pc in a bucket of
+/// its 64-bit bloom, nearly all of them no hook (EX280): the sorted `hooks` answer those without
+/// hashing the pc.
+#[inline(always)]
 pub fn intercept(cpu: &mut Cpu, bus: &mut SocBus) -> bool {
+    bus.ble.hooks.binary_search(&cpu.pc).is_ok() && hit(cpu, bus)
+}
+
+#[inline(never)]
+fn hit(cpu: &mut Cpu, bus: &mut SocBus) -> bool {
     let Some(&hook) = bus.ble.kinds.get(&cpu.pc) else {
         return false;
     };
@@ -648,6 +661,31 @@ mod tests {
         symbols.insert("esp_bt_controller_init".into(), ENTRY);
         bus.ble.enable(&symbols, 0x200, "v5.5.4").unwrap();
         (bus, symbols)
+    }
+
+    /// `intercept` binary-searches `hooks`: they are the sorted keys of `kinds` for both adapters, and
+    /// a hook at a halfword pc (as in IDF v5.5.4 `gatt_server`, `esp_bt_controller_get_status` at
+    /// 0x4200ddf6) is hit while the pcs beside it are not (EX280).
+    #[test]
+    fn hooks_are_the_sorted_keys_and_a_halfword_hook_is_hit_exactly() {
+        for (mut bus, mut symbols) in [fixture(), vhci_fixture()] {
+            let mut keys: Vec<u32> = bus.ble.kinds.keys().copied().collect();
+            keys.sort_unstable();
+            assert_eq!(bus.ble.hooks, keys, "{}", bus.ble.adapter.name());
+            const STATUS: u32 = FLASH_LOW + 0xf6;
+            symbols.insert("esp_bt_controller_get_status".into(), STATUS);
+            bus.ble.enable(&symbols, 0x200, "v5.5.4").unwrap();
+            assert!(bus.ble.hooks.windows(2).all(|w| w[0] < w[1]) && bus.ble.hooks.contains(&STATUS));
+            bus.ble.status = 2;
+            for pc in [STATUS & !3, STATUS + 2, STATUS - 1] {
+                let mut cpu = caller(pc, 0);
+                assert!(!intercept(&mut cpu, &mut bus), "{pc:#x} is no hook");
+                assert_eq!(cpu.pc, pc);
+            }
+            let mut cpu = caller(STATUS, 0);
+            assert!(intercept(&mut cpu, &mut bus));
+            assert_eq!((cpu.pc, cpu.x[10]), (RETURN, 2));
+        }
     }
 
     #[test]
@@ -1068,6 +1106,106 @@ mod tests {
         assert!(!bus.ble.task_created);
         assert!(bus.ble.original_flash.is_none());
     }
+    /// An ELF over `symbols` for `SocBus::enable_ble`: an IDF v5.5.4 app descriptor and a 0x200-byte controller init.
+    fn elf(symbols: &HashMap<String, u32>) -> esp_soc::elf::Elf {
+        const DESC: u32 = 0x4200_8000;
+        let mut elf = esp_soc::elf::Elf { by_name: symbols.clone(), ..Default::default() };
+        elf.by_name.insert("esp_app_desc".into(), DESC);
+        elf.symbol_sizes.insert("esp_bt_controller_init".into(), 0x200);
+        let mut data = vec![0; 256];
+        data[..4].copy_from_slice(&0xabcd5432u32.to_le_bytes());
+        data[112..118].copy_from_slice(b"v5.5.4");
+        elf.sections.push(esp_soc::elf::Section { name: ".flash.appdesc".into(), addr: DESC, data, is_bss: false });
+        elf
+    }
+    /// The guest's code at flash 0..256 and the VHCI trampoline over it: (guest image, trampoline's offset).
+    fn patched_vhci() -> (SocBus, HashMap<String, u32>, Vec<u8>, usize) {
+        let (mut bus, symbols) = vhci_fixture();
+        let code: Vec<u8> = (0..=255).collect();
+        esp_soc::SocBus::write_flash(&mut bus, 0, &code).unwrap();
+        let guest = bus.flash.to_vec();
+        install(&mut bus).unwrap();
+        let off = bus.flash_off(bus.ble.base).unwrap();
+        assert_eq!(&bus.flash[off..off + CODE.len()], CODE);
+        (bus, symbols, guest, off)
+    }
+
+    #[test]
+    fn host_writes_under_the_trampoline_are_what_the_next_boot_runs() {
+        use esp_soc::SocBus as _;
+        let (mut bus, _, mut guest, off) = patched_vhci();
+        let flash_code = |bus: &mut SocBus| { let i = emu_core::Bus::code_page(bus, crate::bus::FLASH_LOW); emu_core::Bus::page_versions(bus)[i as usize] };
+        let before = flash_code(&mut bus);
+        // From two bytes before the trampoline to two after it: an app image written over the running one.
+        let written: Vec<u8> = (0..CODE.len() + 4).map(|i| 0x80 ^ i as u8).collect();
+        bus.write_flash(off - 2, &written).unwrap();
+        guest[off - 2..off - 2 + written.len()].copy_from_slice(&written);
+        assert_ne!(flash_code(&mut bus), before, "the bytes around the trampoline are decoded again");
+        assert_eq!(&bus.flash[off..off + CODE.len()], CODE, "the hooks are live: the trampoline stays");
+        assert_eq!(&bus.flash[off - 2..off], &written[..2]);
+        assert_eq!(&bus.flash[off + CODE.len()..off + CODE.len() + 2], &written[written.len() - 2..]);
+        assert_eq!(bus.flash_patch(), Some((off, &written[2..2 + CODE.len()])), "the copy holds the host's bytes");
+        assert_eq!(bus.read_flash(off, CODE.len()), Some(CODE));
+        assert_eq!(esp_soc::flash::guest_image(&bus).unwrap(), guest);
+        bus.reboot([0; 6]);
+        assert_eq!(&bus.flash[..], &guest[..], "a reset puts the host's bytes under the trampoline in");
+        assert_eq!(bus.flash_patch(), None);
+        bus.mmu[0] = crate::bus::MMU_VALID;
+        install(&mut bus).unwrap();
+        assert_eq!(bus.flash_patch(), Some((off, &written[2..2 + CODE.len()])), "the next boot's patch keeps them as the guest's");
+    }
+
+    #[test]
+    fn enable_puts_the_code_back_before_new_hooks_so_no_trampoline_is_left() {
+        use esp_soc::SocBus as _;
+        let (mut bus, mut symbols, mut guest, off) = patched_vhci();
+        bus.write_flash(off + 4, &[0xa5; 4]).unwrap();
+        guest[off + 4..off + 8].fill(0xa5);
+        // Another app: its controller init 0x100 further on.
+        let entry = ENTRY + 0x100;
+        symbols.insert("esp_bt_controller_init".into(), entry);
+        // Refused first, for a missing symbol and for another IDF release: that changes nothing.
+        let state = |bus: &mut SocBus| {
+            let page = emu_core::Bus::code_page(bus, crate::bus::FLASH_LOW) as usize;
+            (bus.flash.to_vec(), bus.flash_patch().map(|(at, bytes)| (at, bytes.to_vec())), bus.ble.hooks.clone(), emu_core::Bus::page_versions(bus)[page])
+        };
+        let before = state(&mut bus);
+        let mut missing = elf(&symbols);
+        missing.by_name.remove("vTaskDelay");
+        assert!(bus.enable_ble(&missing).unwrap_err().contains("vTaskDelay"));
+        let mut other_idf = elf(&symbols);
+        other_idf.sections[0].data[112..118].copy_from_slice(b"v5.4.0");
+        assert!(bus.enable_ble(&other_idf).unwrap_err().contains("v5.5.x"));
+        assert!(state(&mut bus) == before, "a refused ELF leaves the trampoline, its copy, the hooks and the decoded code");
+        bus.enable_ble(&elf(&symbols)).unwrap();
+        assert_eq!(&bus.flash[..], &guest[..], "the old trampoline is gone, with the host's bytes under it");
+        assert_eq!(bus.flash_patch(), None);
+        assert_eq!(bus.ble.base, (entry + 3) & !3);
+        install(&mut bus).unwrap();
+        let moved = bus.flash_off(bus.ble.base).unwrap();
+        assert_eq!(moved, off + 0x100);
+        assert_eq!(bus.flash_patch(), Some((moved, &guest[moved..moved + CODE.len()])), "the new patch saves the guest's bytes");
+        bus.reboot([0; 6]);
+        assert_eq!(&bus.flash[..], &guest[..], "a reset leaves no trampoline, old or new");
+    }
+
+    #[test]
+    fn restore_flash_patch_puts_the_guest_code_back_and_keeps_the_hooks() {
+        use esp_soc::SocBus as _;
+        let (mut bus, _, guest, off) = patched_vhci();
+        let flash_code = |bus: &mut SocBus| { let i = emu_core::Bus::code_page(bus, crate::bus::FLASH_LOW); emu_core::Bus::page_versions(bus)[i as usize] };
+        let (before, hooks) = (flash_code(&mut bus), bus.ble.hooks.clone());
+        bus.restore_flash_patch();
+        assert_eq!(&bus.flash[..], &guest[..]);
+        assert_ne!(flash_code(&mut bus), before, "the guest's code is decoded again");
+        assert_eq!((bus.flash_patch(), &bus.ble.hooks), (None, &hooks));
+        let after = flash_code(&mut bus);
+        bus.restore_flash_patch();
+        assert_eq!(flash_code(&mut bus), after, "nothing to put back, nothing to decode again");
+        install(&mut bus).unwrap();
+        assert_eq!(bus.flash_patch(), Some((off, &guest[off..off + CODE.len()])));
+    }
+
     #[test]
     fn native_mbuf_bounds_precede_data_reads() {
         let (mut bus, _) = fixture();
@@ -1126,5 +1264,69 @@ mod tests {
             assert!(bus.ble.enable(&symbols, CODE.len() as u32 + 2, version).is_ok());
         }
         assert!(bus.ble.enable(&symbols, CODE.len() as u32 + 1, "v5.5.4").unwrap_err().contains("room"));
+    }
+
+    const DATA: u32 = SRAM_LOW + 0x2000;
+    /// `j .`
+    const LOOP: u32 = SRAM_LOW + 0x1000;
+    const SPIN: [u8; 2] = [0x01, 0xa0];
+
+    /// Notes the cycle of each packet the guest's host sends and, given a handle, asks the run to
+    /// stop there, as a host that forwards the packets does (`Machine::stop_request`).
+    struct StopOnSend { now: u64, sent: std::rc::Rc<std::cell::RefCell<Vec<u64>>>, stop: Option<esp_soc::StopRequest> }
+    impl esp_soc::ble::HciController for StopOnSend {
+        fn send_h4(&mut self, _packet: &[u8]) { self.sent.borrow_mut().push(self.now); if let Some(stop) = &self.stop { stop.request(); } }
+        fn poll_h4(&mut self) -> Option<Vec<u8>> { None }
+        fn reset(&mut self) {}
+        fn advance_to(&mut self, cycles: u64) { self.now = cycles; }
+        fn next_deadline(&self) -> Option<u64> { None }
+    }
+
+    /// `send_h4` asks for a stop: `run` returns at the end of the round in which the guest's host
+    /// sent the packet, the packet keeps its cycle, and the run goes on as one never stopped.
+    #[test]
+    fn a_controller_that_asks_ends_the_run_in_the_round_the_guest_sent() {
+        let run = |ask: bool| {
+            let (mut bus, symbols) = vhci_fixture();
+            bus.ble.status = 2;
+            bus.load_bytes(DATA, &[1, 3, 12, 0]).unwrap();
+            bus.load_bytes(LOOP, &SPIN).unwrap();
+            let mut m = crate::soc::Machine::new([0; 6], bus);
+            m.console.capture = true;
+            let sent = std::rc::Rc::default();
+            let stop = ask.then(|| m.stop_request());
+            m.bus.ble.session.controller = Box::new(StopOnSend { now: 0, sent: std::rc::Rc::clone(&sent), stop });
+            // a few rounds first, so that the call is not the run's first dispatch (on the S3 a
+            // multi-quantum run starts once the bus has a deadline)
+            m.cores[0].set_pc(LOOP);
+            m.max_cycles = 4 * m.quantum;
+            assert!(matches!(m.run(u64::MAX), esp_soc::Stop::Halted));
+            let mut cpu = caller(symbols["esp_vhci_host_send_packet"], DATA);
+            cpu.x[11] = 4;
+            cpu.x[1] = LOOP;
+            m.cores[0] = cpu;
+            m.max_cycles = esp_soc::SocBus::cycles(&m.bus) + 64 * m.quantum;
+            let mut stops = Vec::new();
+            loop {
+                match m.run(u64::MAX) {
+                    esp_soc::Stop::Requested => {
+                        let (now, at) = (esp_soc::SocBus::cycles(&m.bus), *sent.borrow().last().expect("a stop with no packet"));
+                        assert!(now >= at, "sent at {at}, stopped at {now}");
+                        stops.push(esp_soc::SocBus::cpu_cycles_for_bus(&m.bus, now - at));
+                    }
+                    esp_soc::Stop::Halted => break,
+                    s => panic!("{s:?}"),
+                }
+            }
+            (stops, sent.take(), m.quantum, esp_soc::SocBus::cycles(&m.bus), m.cores[0].insn_count(), m.cores[0].pc())
+        };
+        let (none, free, _, cycles, insns, pc) = run(false);
+        let (stops, sent, round, cycles2, insns2, pc2) = run(true);
+        assert!(none.is_empty());
+        assert_eq!(sent.len(), 1, "the guest sent one packet");
+        assert_eq!(sent, free, "at the same cycle");
+        assert_eq!(stops.len(), 1);
+        assert!(stops[0] <= round, "stopped {} CPU cycles after the packet, more than one round", stops[0]);
+        assert_eq!((cycles2, insns2, pc2), (cycles, insns, pc), "the stopped run is the same run");
     }
 }
