@@ -2,7 +2,7 @@
   "meta": {
     "generator": "tools/zh-bootstrap.mjs",
     "upstream": "HEAD",
-    "count": 518,
+    "count": 540,
     "note": "en/zh 为精确文本(多行用 \\n 连接);en 唯一时唯一匹配,occ 表示取第几次出现",
     "discoveredAt": "2026-11-21T14:09:30.397Z"
   },
@@ -29,12 +29,6 @@
       "file": "cli/src/camera.rs",
       "en": "        return Err(\"camera frame must be nonempty and fit the 8 MiB host input limit\".into());",
       "zh": "        return Err(\"--cam-size: 帧不能为空，也不能超过主机输入的 8 MiB 上限。\".into());",
-      "occ": 1
-    },
-    {
-      "file": "cli/src/lib.rs",
-      "en": "    eprintln!(\"usage: esp32sim [--chip esp32|s3|c3|c6|p4|s31] --boot rom|app --bootloader B.bin --ptable P.bin --app A.bin [--elf X.elf]... [options]\");\n    eprintln!(\"       esp32sim --flash-image flash.bin --boot rom [options]            (a whole flash dump instead of the three images)\");\n    eprintln!(\"       default chip here: {}; esp32sim-c3/c6/p4/s31 are --chip c3 / c6 / p4 / s31\", chip);",
-      "zh": "    eprintln!(\"usage: esp32sim [--chip esp32|s3|c3|c6|p4|s31] --boot rom|app [选项]\");\n    eprintln!(\"       --bootloader B.bin --ptable P.bin --app A.bin [--elf X.elf]...\");\n    eprintln!(\"       esp32sim --flash-image flash.bin --boot rom [选项]            用整份 flash 转储代替上面三个镜像\");\n    eprintln!(\"       本机默认芯片：{}；esp32sim-c3/c6/p4/s31 就是 --chip c3 / c6 / p4 / s31\", chip);",
       "occ": 1
     },
     {
@@ -303,12 +297,6 @@
     },
     {
       "file": "cli/src/lib.rs",
-      "en": "        c => { eprintln!(\"--chip {}: esp32, s3, c3, c6, p4 or s31\", c); std::process::exit(2) }",
-      "zh": "        c => { eprintln!(\"--chip {}: 没有这个芯片，可选 esp32、s3、c3、c6、p4 或 s31。\", c); std::process::exit(2) }",
-      "occ": 1
-    },
-    {
-      "file": "cli/src/lib.rs",
       "en": "    if !matches!(o.chip.as_str(), \"c6\" | \"esp32c6\") { eprintln!(\"--cooja: only the ESP32-C6 speaks the Cooja-NG lock-step protocol\"); std::process::exit(2); }",
       "zh": "    if !matches!(o.chip.as_str(), \"c6\" | \"esp32c6\") { eprintln!(\"--cooja: 只有 ESP32-C6 会说 Cooja-NG 锁步协议\"); std::process::exit(2); }",
       "occ": 1
@@ -383,12 +371,6 @@
       "file": "cli/src/lib.rs",
       "en": "    if o.wifi.is_empty() { usage_error(\"--wifi-nearby needs the access point of --wifi\"); }",
       "zh": "    if o.wifi.is_empty() { usage_error(\"--wifi-nearby: 需要 --wifi 的接入点。\"); }",
-      "occ": 1
-    },
-    {
-      "file": "cli/src/lib.rs",
-      "en": "            _ => usage_error(&format!(\"--net: unknown option {kv:?} (epoch=UNIX_SECONDS)\")),",
-      "zh": "            _ => usage_error(&format!(\"--net: 不认识 {kv:?}，只支持 epoch=UNIX_SECONDS。\")),",
       "occ": 1
     },
     {
@@ -951,12 +933,6 @@
     },
     {
       "file": "web/index.html",
-      "en": "<meta name=\"description\" content=\"An instruction-level emulator for the ESP32, S3, C3, C6, P4 and S31 in Rust. Boots the real mask ROM, the real bootloader and unmodified firmware — in this browser tab, or on the command line as a deterministic hardware test bench for coding agents.\">",
-      "zh": "<meta name=\"description\" content=\"用 Rust 写的 ESP32、S3、C3、C6、P4、S31 指令级模拟器。它启动真实的 mask ROM、真实的 bootloader 和未经修改的固件。就在这个浏览器标签页里跑，或者作为命令行工具，给编程智能体当确定性硬件测试台。\">",
-      "occ": 1
-    },
-    {
-      "file": "web/index.html",
       "en": "<meta property=\"og:title\" content=\"esp32sim — real ESP32 firmware in your browser\">",
       "zh": "<meta property=\"og:title\" content=\"esp32sim — 在你的浏览器里运行真实 ESP32 固件\">",
       "occ": 1
@@ -1011,20 +987,8 @@
     },
     {
       "file": "web/index.html",
-      "en": "    <span class=\"kicker\">ESP32 · S3 · C3 · C6 · P4 · S31 — Xtensa and RISC-V</span>",
-      "zh": "    <span class=\"kicker\">ESP32 · S3 · C3 · C6 · P4 · S31 — Xtensa 与 RISC-V</span>",
-      "occ": 1
-    },
-    {
-      "file": "web/index.html",
       "en": "    <h1>Real ESP32 firmware.<br><span>In your browser.</span></h1>",
       "zh": "    <h1>真实的 ESP32 固件。<br><span>就在你的浏览器里。</span></h1>",
-      "occ": 1
-    },
-    {
-      "file": "web/index.html",
-      "en": "    <p class=\"lede\">esp32sim is an instruction-level emulator for Espressif's ESP32-S3, C3, C6, P4, S31 and the classic ESP32, written in Rust. It boots the real mask ROM, the real bootloader and an unmodified application image — here in this tab, or on your command line as a hardware test bench that a coding agent can drive.</p>",
-      "zh": "    <p class=\"lede\">esp32sim 是一个指令级模拟器，用 Rust 写成，面向乐鑫的 ESP32-S3、C3、C6、P4、S31 以及经典 ESP32。它启动真实的 mask ROM、真实的 bootloader 和未经修改的应用镜像。就在这个标签页里跑，或者作为命令行工具，让编程智能体驱动一台确定性硬件。</p>",
       "occ": 1
     },
     {
@@ -1461,12 +1425,6 @@
     },
     {
       "file": "web/index.html",
-      "en": "    <p>Six SoCs across both of Espressif's CPU architectures. Most of the SoC model is shared; only the CPU crates are separate. The numbers are from the README and its tests.</p>",
-      "zh": "    <p>六款 SoC，横跨乐鑫两套 CPU 架构。SoC 模型大部分是共享的，只有 CPU crate 是分开的。数字来自 README 和它的测试。</p>",
-      "occ": 1
-    },
-    {
-      "file": "web/index.html",
       "en": "    <div class=\"chip\"><h3>ESP32-S3 <small>mature</small></h3><dl>",
       "zh": "    <div class=\"chip\"><h3>ESP32-S3 <small>成熟</small></h3><dl>",
       "occ": 1
@@ -1487,12 +1445,6 @@
       "file": "web/index.html",
       "en": "      <dt>Wi-Fi</dt><dd>virtual APs and networks around them, WPA2, DHCP/DNS/NTP, NAT to the real network, HTTPS, pcap</dd>",
       "zh": "      <dt>Wi-Fi</dt><dd>虚拟 AP 以及它们周围的网络，WPA2、DHCP/DNS/NTP、到真实网络的 NAT、HTTPS、pcap</dd>",
-      "occ": 1
-    },
-    {
-      "file": "web/index.html",
-      "en": "      <dt>Speed</dt><dd>block interpreter + AArch64 JIT, ~150–240 Minsn/s</dd>",
-      "zh": "      <dt>速度</dt><dd>块解释器 + AArch64 JIT，约 150–240 Minsn/s</dd>",
       "occ": 1
     },
     {
@@ -1785,12 +1737,6 @@
     },
     {
       "file": "web/index.html",
-      "en": "  <p>Third-party pieces on this site: the mask ROM ELFs (Apache-2.0, espressif/esp-rom-elfs), the Linux flash image (GPL-3.0, svermigo/Linux-on-esp32-S3), Pocket Tank (MIT, mediacutlet/pocket-tank), the MicroPython ESP32_GENERIC image (MIT, micropython.org) with Russ Hughes's st7789py driver and fonts (MIT, russhughes/st7789py_mpy), xterm.js (MIT), dpkt-js for the Network panel (BSD-3-Clause, vendored in vendor/dpkt-js), the Scintilla synth for the ESP32-P4 (GPL-3.0, joakimeriksson/esp32; licences in wasm/fw/public/p4-scintilla-NOTICE.txt). The demos run entirely in your browser.</p>",
-      "zh": "  <p>本站包含的第三方部件：mask ROM ELF(Apache-2.0,espressif/esp-rom-elfs)、Linux flash 镜像（GPL-3.0,svermigo/Linux-on-esp32-S3)、Pocket Tank(MIT,mediacutlet/pocket-tank)、MicroPython 的 ESP32_GENERIC 镜像（MIT,micropython.org)及其 Russ Hughes 的 st7789py 驱动和字体（MIT,russhughes/st7789py_mpy)、xterm.js(MIT)、网络面板用的 dpkt-js（BSD-3-Clause，放在 vendor/dpkt-js）、给 ESP32-P4 的 Scintilla 合成器（GPL-3.0,joakimeriksson/esp32;许可证在 wasm/fw/public/p4-scintilla-NOTICE.txt）。演示完全在你的浏览器里运行。</p>",
-      "occ": 1
-    },
-    {
-      "file": "web/index.html",
       "en": "    const col = document.createElement('div'); const h = document.createElement('h3'); h.textContent = name + ' · all demos'; const ul = document.createElement('ul'); ul.append(...items); col.append(h, ul); root.append(col);",
       "zh": "    const col = document.createElement('div'); const h = document.createElement('h3'); h.textContent = name + ' · 全部演示'; const ul = document.createElement('ul'); ul.append(...items); col.append(h, ul); root.append(col);",
       "occ": 1
@@ -1947,12 +1893,6 @@
     },
     {
       "file": "web/run.html",
-      "en": "      <div class=\"row\"><strong>Panel</strong><span class=\"st\" id=\"lcdstat\">ST7701S 480×480 over the RGB bus — click/drag to touch</span><span style=\"flex:1\"></span><label class=\"st\">rotate <select id=\"lcdrot\"><option value=\"0\">0°</option><option value=\"90\">90°</option><option value=\"180\">180°</option><option value=\"270\">270°</option></select></label></div>",
-      "zh": "      <div class=\"row\"><strong>面板</strong><span class=\"st\" id=\"lcdstat\">ST7701S 480×480 走 RGB 总线 — 点击/拖动即可触摸</span><span style=\"flex:1\"></span><label class=\"st\">旋转 <select id=\"lcdrot\"><option value=\"0\">0°</option><option value=\"90\">90°</option><option value=\"180\">180°</option><option value=\"270\">270°</option></select></label></div>",
-      "occ": 1
-    },
-    {
-      "file": "web/run.html",
       "en": "      <div class=\"row\" id=\"lcdextras\" style=\"display:none;margin-top:8px\"><span class=\"boardbtn\" id=\"lcdboot\" data-pin=\"9\">BOOT</span><span class=\"st\">press to switch all-channel / single-channel scan</span><span class=\"led\" id=\"lcdled\" title=\"WS2812\"></span><span class=\"st\">WS2812</span></div>",
       "zh": "      <div class=\"row\" id=\"lcdextras\" style=\"display:none;margin-top:8px\"><span class=\"boardbtn\" id=\"lcdboot\" data-pin=\"9\">BOOT</span><span class=\"st\">按一下可在全信道 / 单信道扫描之间切换</span><span class=\"led\" id=\"lcdled\" title=\"WS2812\"></span><span class=\"st\">WS2812</span></div>",
       "occ": 1
@@ -2081,12 +2021,6 @@
       "file": "web/run.html",
       "en": "  return demo || (board === 'atech14' ? '{\"action\":\"set_note\",\"value\":\"5\"}' : 'a line for the console; Enter sends it');",
       "zh": "  return demo || (board === 'atech14' ? '{\"action\":\"set_note\",\"value\":\"5\"}' : '给控制台的一行；按 Enter 发送');",
-      "occ": 1
-    },
-    {
-      "file": "web/run.html",
-      "en": "    else if (m.t === 'board') { boardName = m.name; setLcdRotation(new URLSearchParams(location.search).get('rotate') ?? (window.EmuLink && window.EmuLink.displayRotate) ?? PANEL_ROTATE[m.name] ?? 0); document.body.classList.toggle('bare', m.name !== 'atech14'); $('#line').placeholder = lineHint(m.name); if (m.name === 'atech14') { document.querySelector('h1').textContent = 'ESP32‑S3 emulator — Atech 14‑port board'; } else if (m.name === 'esp32c3') { document.querySelector('h1').textContent = 'ESP32‑C3 emulator — RISC-V, console only'; } else if (m.name === 'esp32c6') { document.querySelector('h1').textContent = 'ESP32‑C6 emulator — RISC-V, console only'; } else if (m.name === 'waveshare-c6-lcd147') { document.querySelector('h1').textContent = 'ESP32‑C6 emulator — Waveshare ESP32‑C6‑LCD‑1.47'; $('#lcdpanel').style.display = ''; $('#lcdstat').textContent = 'ST7789 172×320 over SPI2 + GDMA — nothing drawn yet: this firmware has not written the display'; $('#lcd').style.display = 'none'; $('#lcdextras').style.display = ''; } else if (m.name === 'xiao-esp32c6') { document.querySelector('h1').textContent = 'ESP32‑C6 emulator — Seeed Studio XIAO ESP32‑C6'; $('#xiaocard').style.display = ''; } else if (m.name === 'ttgo-tdisplay') { document.querySelector('h1').textContent = 'ESP32 emulator — LilyGO TTGO T-Display'; $('#lcdpanel').style.display = ''; $('#lcdstat').textContent = 'ST7789 135×240 over VSPI — nothing drawn yet: this firmware has not written the display'; $('#lcd').style.display = 'none'; $('#tdbuttons').style.display = ''; document.querySelector(`.tabs button[data-src=\"${window.EmuLink && window.EmuLink.terminal ? 'term' : 'uart0'}\"]`).click(); } else if (m.name === 'cyd') { document.querySelector('h1').textContent = 'ESP32 emulator — ESP32-2432S028 Cheap Yellow Display'; $('#lcdpanel').style.display = ''; $('#lcdstat').textContent = 'ILI9341 320×240 over SPI, XPT2046 touch — click the screen to tap'; document.querySelector(`.tabs button[data-src=\"${window.EmuLink && window.EmuLink.terminal ? 'term' : 'uart0'}\"]`).click(); } else if (m.name === 'ulanzi-tc001') { document.querySelector('h1').textContent = 'ESP32 emulator — Ulanzi TC001 pixel clock'; $('#lcdpanel').style.display = ''; $('#lcdstat').textContent = '256 WS2812, 32×8, on GPIO 32 via RMT — nothing drawn yet: this firmware has not sent a frame'; $('#lcd').style.display = 'none'; $('#tc001buttons').style.display = ''; document.querySelector(`.tabs button[data-src=\"${window.EmuLink && window.EmuLink.terminal ? 'term' : 'uart0'}\"]`).click(); } else if (/^esp32p4(-rev3)?-c6$/.test(m.name)) { document.querySelector('h1').textContent = 'ESP32‑P4 + ESP32‑C6 — WiFi through ESP‑Hosted over SDIO, two chips in lock‑step'; document.querySelectorAll('.c6tab').forEach(b => b.style.display = ''); document.querySelector('.chiptab[data-src=\"usb\"]').style.display = 'none'; document.querySelector('.chiptab[data-src=\"all\"]').style.display = 'none'; document.querySelector('.chiptab[data-src=\"uart0\"]').textContent = 'ESP32‑P4 (UART0)'; document.querySelector('.c6tab[data-src=\"uart0+c6\"]').click(); } else if (m.name === 'none') { document.querySelector('h1').textContent = ({ esp32: 'ESP32', esp32c3: 'ESP32‑C3', esp32c6: 'ESP32‑C6', esp32p4: 'ESP32‑P4', esp32s31: 'ESP32‑S31' }[m.chip] || 'ESP32‑S3') + ' emulator — bare module'; document.querySelector(`.tabs button[data-src=\"${window.EmuLink && window.EmuLink.terminal ? 'term' : 'uart0'}\"]`).click(); } if (m.name === 'waveshare-cam') { document.querySelector('h1').textContent = 'ESP32‑S3 emulator — Waveshare ESP32‑S3‑CAM‑OV5640'; $('#campanel').style.display = ''; } if (m.name === 'ai-thinker-cam') { document.querySelector('h1').textContent = 'ESP32 emulator — AI‑Thinker ESP32‑CAM'; $('#camwhat').textContent = 'what the OV2640 sees — a picture file or your webcam (raw RGB565/YUV422 frames over I2S0 at about 10 fps)'; $('#campanel').style.display = ''; document.querySelector(`.tabs button[data-src=\"${window.EmuLink && window.EmuLink.terminal ? 'term' : 'uart0'}\"]`).click(); } if (m.name === 'waveshare-lcd4b') { document.querySelector('h1').textContent = 'ESP32‑S3 emulator — Waveshare ESP32‑S3‑Touch‑LCD‑4B'; $('#lcdpanel').style.display = ''; }  syncTitle(); }",
-      "zh": "    else if (m.t === 'board') { boardName = m.name; setLcdRotation(new URLSearchParams(location.search).get('rotate') ?? (window.EmuLink && window.EmuLink.displayRotate) ?? PANEL_ROTATE[m.name] ?? 0); document.body.classList.toggle('bare', m.name !== 'atech14'); $('#line').placeholder = lineHint(m.name); if (m.name === 'atech14') { document.querySelector('h1').textContent = 'ESP32‑S3 模拟器 — Atech 14 端口扩展板'; } else if (m.name === 'esp32c3') { document.querySelector('h1').textContent = 'ESP32‑C3 模拟器 — RISC-V，仅控制台'; } else if (m.name === 'esp32c6') { document.querySelector('h1').textContent = 'ESP32‑C6 模拟器 — RISC-V，仅控制台'; } else if (m.name === 'waveshare-c6-lcd147') { document.querySelector('h1').textContent = 'ESP32‑C6 模拟器 — Waveshare ESP32‑C6‑LCD‑1.47'; $('#lcdpanel').style.display = ''; $('#lcdstat').textContent = 'ST7789 172×320 走 SPI2 + GDMA — 还没有画面：这个固件尚未写过显示屏'; $('#lcd').style.display = 'none'; $('#lcdextras').style.display = ''; } else if (m.name === 'xiao-esp32c6') { document.querySelector('h1').textContent = 'ESP32‑C6 模拟器 — Seeed Studio XIAO ESP32‑C6'; $('#xiaocard').style.display = ''; } else if (m.name === 'ttgo-tdisplay') { document.querySelector('h1').textContent = 'ESP32 模拟器 — LilyGO TTGO T-Display'; $('#lcdpanel').style.display = ''; $('#lcdstat').textContent = 'ST7789 135×240 走 VSPI — 还没有画面：这个固件尚未写过显示屏'; $('#lcd').style.display = 'none'; $('#tdbuttons').style.display = ''; document.querySelector(`.tabs button[data-src=\"${window.EmuLink && window.EmuLink.terminal ? 'term' : 'uart0'}\"]`).click(); } else if (m.name === 'cyd') { document.querySelector('h1').textContent = 'ESP32 模拟器 — ESP32-2432S028 Cheap Yellow Display'; $('#lcdpanel').style.display = ''; $('#lcdstat').textContent = 'ILI9341 320×240 走 SPI,XPT2046 触控 — 点击屏幕即可点按'; document.querySelector(`.tabs button[data-src=\"${window.EmuLink && window.EmuLink.terminal ? 'term' : 'uart0'}\"]`).click(); } else if (m.name === 'ulanzi-tc001') { document.querySelector('h1').textContent = 'ESP32 模拟器 — Ulanzi TC001 像素时钟'; $('#lcdpanel').style.display = ''; $('#lcdstat').textContent = 'GPIO 32 上经 RMT 驱动的 256 颗 WS2812,32×8 — 还没有画面：这个固件尚未发过一帧'; $('#lcd').style.display = 'none'; $('#tc001buttons').style.display = ''; document.querySelector(`.tabs button[data-src=\"${window.EmuLink && window.EmuLink.terminal ? 'term' : 'uart0'}\"]`).click(); } else if (/^esp32p4(-rev3)?-c6$/.test(m.name)) { document.querySelector('h1').textContent = 'ESP32‑P4 + ESP32‑C6 — 经 SDIO 上的 ESP‑Hosted 使用 WiFi，两颗芯片锁步运行'; document.querySelectorAll('.c6tab').forEach(b => b.style.display = ''); document.querySelector('.chiptab[data-src=\"usb\"]').style.display = 'none'; document.querySelector('.chiptab[data-src=\"all\"]').style.display = 'none'; document.querySelector('.chiptab[data-src=\"uart0\"]').textContent = 'ESP32‑P4 (UART0)'; document.querySelector('.c6tab[data-src=\"uart0+c6\"]').click(); } else if (m.name === 'none') { document.querySelector('h1').textContent = ({ esp32: 'ESP32', esp32c3: 'ESP32‑C3', esp32c6: 'ESP32‑C6', esp32p4: 'ESP32‑P4', esp32s31: 'ESP32‑S31' }[m.chip] || 'ESP32‑S3') + ' 模拟器 — 裸模块'; document.querySelector(`.tabs button[data-src=\"${window.EmuLink && window.EmuLink.terminal ? 'term' : 'uart0'}\"]`).click(); } if (m.name === 'waveshare-cam') { document.querySelector('h1').textContent = 'ESP32‑S3 模拟器 — Waveshare ESP32‑S3‑CAM‑OV5640'; $('#campanel').style.display = ''; } if (m.name === 'ai-thinker-cam') { document.querySelector('h1').textContent = 'ESP32 模拟器 — AI‑Thinker ESP32‑CAM'; $('#camwhat').textContent = 'OV2640 看到的东西 — 一个图片文件，或者你的摄像头（原始 RGB565/YUV422 帧经 I2S0 以约 10 fps 送入）'; $('#campanel').style.display = ''; document.querySelector(`.tabs button[data-src=\"${window.EmuLink && window.EmuLink.terminal ? 'term' : 'uart0'}\"]`).click(); } if (m.name === 'waveshare-lcd4b') { document.querySelector('h1').textContent = 'ESP32‑S3 模拟器 — Waveshare ESP32‑S3‑Touch‑LCD‑4B'; $('#lcdpanel').style.display = ''; }  syncTitle(); }",
       "occ": 1
     },
     {
@@ -2673,36 +2607,6 @@
     },
     {
       "file": "web/index.html",
-      "en": "<h2 id=\"latest-h\">New in v0.4.0 <time datetime=\"2026-11-15\">15 Nov 2026</time></h2>",
-      "zh": "<h2 id=\"latest-h\">v0.4.0 新增内容 <time datetime=\"2026-11-15\">2026 年 11 月 15 日</time></h2>",
-      "discovered": true
-    },
-    {
-      "file": "web/index.html",
-      "en": "<li><a href=\"run.html?wasm&amp;fw=s31-mosaico\"><b>ESP32-S31 on Espressif's ESP-Mosaico:</b> the newest chip, its round AMOLED, touch and sensors, here in the browser</a></li>",
-      "zh": "<li><a href=\"run.html?wasm&amp;fw=s31-mosaico\"><b>ESP32-S31 运行在乐鑫 ESP-Mosaico 上：</b>最新芯片，带圆形 AMOLED、触摸和传感器，就在浏览器里</a></li>",
-      "discovered": true
-    },
-    {
-      "file": "web/index.html",
-      "en": "<li><a href=\"run.html?wasm&amp;fw=p4-c6-hosted\"><b>ESP32-P4:</b> two RISC-V cores, and WiFi through an emulated ESP32-C6 running ESP-Hosted</a></li>",
-      "zh": "<li><a href=\"run.html?wasm&amp;fw=p4-c6-hosted\"><b>ESP32-P4：</b>两个 RISC-V 核，并通过模拟的 ESP32-C6 运行 ESP-Hosted 提供 WiFi</a></li>",
-      "discovered": true
-    },
-    {
-      "file": "web/index.html",
-      "en": "<li><a href=\"https://github.com/mikroverk/esp32sim/blob/main/docs/cli.md\"><b>esptool</b> flashes the S3, C3, C6 and P4 through the ROM, as on a real board</a></li>",
-      "zh": "<li><a href=\"https://github.com/mikroverk/esp32sim/blob/main/docs/cli.md\"><b>esptool</b> 通过 ROM 烧写 S3、C3、C6 和 P4，与真实开发板一致</a></li>",
-      "discovered": true
-    },
-    {
-      "file": "web/index.html",
-      "en": "<a class=\"all\" href=\"https://github.com/mikroverk/esp32sim/releases/tag/v0.4.0\">Release notes</a> <a class=\"all\" href=\"#releases\">Release history</a>",
-      "zh": "<a class=\"all\" href=\"https://github.com/mikroverk/esp32sim/releases/tag/v0.4.0\">发布说明</a> <a class=\"all\" href=\"#releases\">发布历史</a>",
-      "discovered": true
-    },
-    {
-      "file": "web/index.html",
       "en": "<div class=\"body\"><div class=\"meta\"><span>ESP32-S3</span><span>Linux 6.11 · xterm.js</span></div>",
       "zh": "<div class=\"body\"><div class=\"meta\"><span>ESP32-S3</span><span>Linux 6.11 · xterm.js</span></div>",
       "discovered": true
@@ -2855,12 +2759,6 @@
       "file": "cli/src/lib.rs",
       "en": "eprintln!(\"                        (Espressif's, not in the tarball: tools/fetch-rom-elfs.sh DIR downloads all of them)\");",
       "zh": "eprintln!(\"                        （乐鑫提供，不在压缩包里：tools/fetch-rom-elfs.sh DIR 可全部下载）\");",
-      "discovered": true
-    },
-    {
-      "file": "cli/src/lib.rs",
-      "en": "eprintln!(\"  --flash-mb N, --psram-mb N   memory sizes (S3 default 8 / 2, C3, C6 and classic 4 / 0, P4 16 / 0, S31 2, mosaico 16 / 16)\");",
-      "zh": "eprintln!(\"  --flash-mb N, --psram-mb N   内存大小（S3 默认 8 / 2，C3、C6 和经典款 4 / 0，P4 16 / 0，S31 2，mosaico 16 / 16）\");",
       "discovered": true
     },
     {
@@ -3051,18 +2949,6 @@
     },
     {
       "file": "cli/src/lib.rs",
-      "en": "esp32::board::make_board(board).unwrap_or_else(|| usage_error(&format!(\"unknown classic ESP32 board '{board}' (none, bare, esp32dev, ttgo-tdisplay, cyd, ai-thinker-cam, ulanzi-tc001, waveshare-ros-driver, socket:PATH, tcp:HOST:PORT)\")))",
-      "zh": "esp32::board::make_board(board).unwrap_or_else(|| usage_error(&format!(\"未知经典 ESP32 开发板 '{board}'（none、bare、esp32dev、ttgo-tdisplay、cyd、ai-thinker-cam、ulanzi-tc001、waveshare-ros-driver、socket:PATH、tcp:HOST:PORT）\")))",
-      "discovered": true
-    },
-    {
-      "file": "web/run.html",
-      "en": "<div class=\"row\" id=\"amoled175buttons\" style=\"display:none;margin-top:8px\"><span class=\"boardbtn\" data-pin=\"0\">BOOT (GPIO 0)</span></div>",
-      "zh": "<div class=\"row\" id=\"amoled175buttons\" style=\"display:none;margin-top:8px\"><span class=\"boardbtn\" data-pin=\"0\">BOOT (GPIO 0)</span></div>",
-      "discovered": true
-    },
-    {
-      "file": "cli/src/lib.rs",
       "en": "eprintln!(\"                        classic, S3, C6: socket:PATH or tcp:HOST:PORT, a board in another process: docs/socket-board.md)\");",
       "zh": "eprintln!(\"                        classic、S3、C6：socket:PATH 或 tcp:HOST:PORT，另一进程中的开发板：docs/socket-board.md)\");",
       "discovered": true
@@ -3071,12 +2957,6 @@
       "file": "cli/src/lib.rs",
       "en": "eprintln!(\"                        mpu9250 includes an AK8963 at 0x0c, enabled by INT_PIN_CFG.BYPASS_EN\");",
       "zh": "eprintln!(\"                        mpu9250 在 0x0c 处包含 AK8963，由 INT_PIN_CFG.BYPASS_EN 启用\");",
-      "discovered": true
-    },
-    {
-      "file": "cli/src/lib.rs",
-      "en": "eprintln!(\"                        SPI     SCLK:MOSI:CS:DC:st7735|ili9341|ili9486|ili9488  a bit-banged DCS panel\");",
-      "zh": "eprintln!(\"                        SPI     SCLK:MOSI:CS:DC:st7735|ili9341|ili9486|ili9488  位操作 DCS 面板\");",
       "discovered": true
     },
     {
@@ -3105,14 +2985,266 @@
     },
     {
       "file": "cli/src/lib.rs",
-      "en": "None => esp32s3::board::make_board(&o.board).unwrap_or_else(|| { eprintln!(\"unknown board '{}' (atech14, waveshare-cam, waveshare-lcd4b, waveshare-amoled18-v2, waveshare-amoled175, stopwatch, none, custom, socket:PATH, tcp:HOST:PORT)\", o.board); std::process::exit(2) }),",
-      "zh": "None => esp32s3::board::make_board(&o.board).unwrap_or_else(|| { eprintln!(\"未知开发板 '{}'（atech14、waveshare-cam、waveshare-lcd4b、waveshare-amoled18-v2、waveshare-amoled175、stopwatch、none、custom、socket:PATH、tcp:HOST:PORT）\", o.board); std::process::exit(2) }),",
+      "en": "None => esp32c6::board::make_board(name).unwrap_or_else(|| { eprintln!(\"--board {}: none, waveshare-c6-lcd147, xiao-esp32c6, socket:PATH or tcp:HOST:PORT on the C6\", name); std::process::exit(2) }),",
+      "zh": "None => esp32c6::board::make_board(name).unwrap_or_else(|| { eprintln!(\"--board {}：none、waveshare-c6-lcd147、xiao-esp32c6，或在 C6 上使用 socket:PATH 或 tcp:HOST:PORT\", name); std::process::exit(2) }),",
+      "discovered": true
+    },
+    {
+      "file": "web/index.html",
+      "en": "<span class=\"kicker\">ESP32 · S3 · C3 · C5 · C6 · P4 · S31 — Xtensa and RISC-V</span>",
+      "zh": "<span class=\"kicker\">ESP32 · S3 · C3 · C5 · C6 · P4 · S31 — Xtensa 与 RISC-V</span>",
+      "discovered": true
+    },
+    {
+      "file": "web/index.html",
+      "en": "<p class=\"lede\">esp32sim is an instruction-level emulator for Espressif's ESP32-S3, C3, C5, C6, P4, S31 and the classic ESP32, written in Rust. It boots the real mask ROM, the real bootloader and an unmodified application image — here in this tab (the C5 on the command line only), or on your command line as a hardware test bench that a coding agent can drive.</p>",
+      "zh": "<p class=\"lede\">esp32sim 是乐鑫 ESP32-S3、C3、C5、C6、P4、S31 以及经典 ESP32 的指令级模拟器，用 Rust 编写。它启动真实的芯片自带 ROM、真实的引导程序，以及未经修改的应用固件镜像。你可以在此标签页运行（C5 目前仅限命令行），或在命令行把它当作可由编码代理驱动的硬件测试台。</p>",
+      "discovered": true
+    },
+    {
+      "file": "web/index.html",
+      "en": "<h2 id=\"latest-h\">New in v0.5.0 <time datetime=\"2026-12-23\">23 Dec 2026</time></h2>",
+      "zh": "<h2 id=\"latest-h\">v0.5.0 新功能 <time datetime=\"2026-12-23\">2026 年 12 月 23 日</time></h2>",
+      "discovered": true
+    },
+    {
+      "file": "web/index.html",
+      "en": "<li><a href=\"run.html?wasm&amp;fw=orrery\"><b>M5Stack Cardputer ADV:</b> play ORRERY, a synthesizer band, from its keys, here in the browser</a></li>",
+      "zh": "<li><a href=\"run.html?wasm&amp;fw=orrery\"><b>M5Stack Cardputer ADV：</b>在浏览器里用键盘演奏 ORRERY，一支合成器乐队</a></li>",
+      "discovered": true
+    },
+    {
+      "file": "web/index.html",
+      "en": "<li><a href=\"https://github.com/mikroverk/esp32sim/blob/main/docs/esp32c5.md\"><b>ESP32-C5:</b> the seventh chip, on the command line for now and without its radios</a></li>",
+      "zh": "<li><a href=\"https://github.com/mikroverk/esp32sim/blob/main/docs/esp32c5.md\"><b>ESP32-C5：</b>第七款芯片，目前仅支持命令行，且不含射频</a></li>",
+      "discovered": true
+    },
+    {
+      "file": "web/index.html",
+      "en": "<li><a href=\"https://github.com/mikroverk/esp32sim/blob/main/docs/cli.md\"><b>More than 40 new device models:</b> sensors, displays, clocks and more, wired up with <code>--device</code></a></li>",
+      "zh": "<li><a href=\"https://github.com/mikroverk/esp32sim/blob/main/docs/cli.md\"><b>新增 40 多种设备模型：</b>传感器、显示屏、时钟等，通过 <code>--device</code> 接入</a></li>",
+      "discovered": true
+    },
+    {
+      "file": "web/index.html",
+      "en": "<a class=\"all\" href=\"https://www.youtube.com/watch?v=vBkiN0hoFd4\">Watch the film (1 min)</a> <a class=\"all\" href=\"https://github.com/mikroverk/esp32sim/releases/tag/v0.5.0\">Release notes</a> <a class=\"all\" href=\"#releases\">Release history</a>",
+      "zh": "<a class=\"all\" href=\"https://www.youtube.com/watch?v=vBkiN0hoFd4\">观看影片（1 分钟）</a> <a class=\"all\" href=\"https://github.com/mikroverk/esp32sim/releases/tag/v0.5.0\">发布说明</a> <a class=\"all\" href=\"#releases\">发布历史</a>",
+      "discovered": true
+    },
+    {
+      "file": "web/index.html",
+      "en": "<div class=\"body\"><div class=\"meta\"><span>ESP32-S3</span><span>Cardputer ADV · keys · audio</span></div>",
+      "zh": "<div class=\"body\"><div class=\"meta\"><span>ESP32-S3</span><span>Cardputer ADV · 键盘 · 音频</span></div>",
+      "discovered": true
+    },
+    {
+      "file": "web/index.html",
+      "en": "<h3>ORRERY, a band in a Cardputer</h3>",
+      "zh": "<h3>ORRERY，一支装在 Cardputer 里的乐队</h3>",
+      "discovered": true
+    },
+    {
+      "file": "web/index.html",
+      "en": "<p>Strings, two ARP 2600s, a rhythm machine, tape echo and reverb in fixed-point C on the M5Stack Cardputer ADV, with 16 scenes that play by themselves. Enable audio, press Space, and play over it from your keyboard: every key is labelled.</p>",
+      "zh": "<p>弦乐、两台 ARP 2600、节奏机、磁带回声和混响，用定点 C 编写，运行在 M5Stack Cardputer ADV 上。内置 16 个场景，可自动演奏。启用音频，按空格键，然后用键盘一起演奏：每个按键都有标注。</p>",
+      "discovered": true
+    },
+    {
+      "file": "web/index.html",
+      "en": "<div class=\"go\"><a href=\"run.html?wasm&amp;fw=orrery\">Play →</a><a class=\"src\" href=\"https://github.com/joakimeriksson/esp32\">source · GPL-3.0 ↗</a></div></div>",
+      "zh": "<div class=\"go\"><a href=\"run.html?wasm&amp;fw=orrery\">开始演奏 →</a><a class=\"src\" href=\"https://github.com/joakimeriksson/esp32\">源码 · GPL-3.0 ↗</a></div></div>",
+      "discovered": true
+    },
+    {
+      "file": "web/index.html",
+      "en": "<div><span class=\"kicker\">Built with esp32sim</span><h3>Schematik's online simulator</h3>",
+      "zh": "<div><span class=\"kicker\">基于 esp32sim 构建</span><h3>Schematik 在线模拟器</h3>",
+      "discovered": true
+    },
+    {
+      "file": "web/index.html",
+      "en": "<p>More ESP32 projects to play with in the browser, including a handheld game console and a virtual pet. Four builds run without an account.</p></div>",
+      "zh": "<p>更多可在浏览器里玩的 ESP32 项目，包括掌上游戏机和虚拟宠物。四个构建无需账号即可运行。</p></div>",
+      "discovered": true
+    },
+    {
+      "file": "web/index.html",
+      "en": "<a href=\"https://www.schematik.io/simulator\">Open Schematik's simulator ↗</a>",
+      "zh": "<a href=\"https://www.schematik.io/simulator\">打开 Schematik 的模拟器 ↗</a>",
+      "discovered": true
+    },
+    {
+      "file": "web/index.html",
+      "en": "<p>Seven SoCs across both of Espressif's CPU architectures. Most of the SoC model is shared; only the CPU crates are separate. The numbers are from the README and its tests.</p>",
+      "zh": "<p>七款 SoC，覆盖乐鑫的两种 CPU 架构。大部分 SoC 模型是共用的；只有 CPU crate 是分开的。这些数字来自 README 及其测试。</p>",
+      "discovered": true
+    },
+    {
+      "file": "web/index.html",
+      "en": "<dt>Speed</dt><dd>block interpreter + AArch64 and x86-64 JIT, ~150–240 Minsn/s on Apple silicon</dd>",
+      "zh": "<dt>速度</dt><dd>块解释器 + AArch64 和 x86-64 JIT，在 Apple silicon 上约 150–240 Minsn/s</dd>",
+      "discovered": true
+    },
+    {
+      "file": "web/index.html",
+      "en": "<div class=\"chip\"><h3>ESP32-C5 <small>early</small></h3><dl>",
+      "zh": "<div class=\"chip\"><h3>ESP32-C5 <small>早期</small></h3><dl>",
+      "discovered": true
+    },
+    {
+      "file": "web/index.html",
+      "en": "<dt>CPU</dt><dd>1 × RISC-V RV32IMAC @ 240 MHz, the standard CLIC</dd>",
+      "zh": "<dt>CPU</dt><dd>1 × RISC-V RV32IMAC @ 240 MHz，标准 CLIC</dd>",
+      "discovered": true
+    },
+    {
+      "file": "web/index.html",
+      "en": "<dt>Boards</dt><dd>Waveshare ESP32-C5-MINI-KIT: WS2812 over the RMT, BOOT button; command line only, not on this page yet</dd>",
+      "zh": "<dt>开发板</dt><dd>Waveshare ESP32-C5-MINI-KIT：通过 RMT 驱动 WS2812，BOOT 按钮；仅支持命令行，尚未出现在本页</dd>",
+      "discovered": true
+    },
+    {
+      "file": "web/index.html",
+      "en": "<dt>Wi-Fi</dt><dd>not yet: Wi-Fi 6, BLE and 802.15.4 are to come</dd>",
+      "zh": "<dt>Wi-Fi</dt><dd>尚未支持：Wi-Fi 6、BLE 和 802.15.4 即将推出</dd>",
+      "discovered": true
+    },
+    {
+      "file": "web/index.html",
+      "en": "<dt>vs silicon</dt><dd>console diff: identical but for the USB reset cause and the saved PC, timestamps aside</dd>",
+      "zh": "<dt>与真实芯片对比</dt><dd>控制台差异：除 USB 复位原因和保存的 PC 外完全一致，时间戳除外</dd>",
+      "discovered": true
+    },
+    {
+      "file": "web/index.html",
+      "en": "<a href=\"https://github.com/mikroverk/esp32sim/blob/main/docs/esp32c5.md\">C5 status</a>",
+      "zh": "<a href=\"https://github.com/mikroverk/esp32sim/blob/main/docs/esp32c5.md\">C5 状态</a>",
+      "discovered": true
+    },
+    {
+      "file": "web/index.html",
+      "en": "<time datetime=\"2026-12-23\">23 December 2026</time>",
+      "zh": "<time datetime=\"2026-12-23\">2026 年 12 月 23 日</time>",
+      "discovered": true
+    },
+    {
+      "file": "web/index.html",
+      "en": "<p>A seventh chip, the ESP32-C5, on the command line and without its radios so far. New boards, among them the M5Stack Cardputer ADV and Waveshare's AMOLED 1.75, and more than 40 new device models to wire up with <code>--device</code>. The RISC-V chips get a JIT on ARM64 computers and in the browser, and the Xtensa chips one on x86-64. The emulated chip can be a WiFi access point, and the S3, C3 and C6 wake from deep sleep on a timer.</p>",
+      "zh": "<p>第七款芯片 ESP32-C5 已支持命令行，但目前还没有无线电。新增了多款开发板，包括 M5Stack Cardputer ADV 和 Waveshare 的 AMOLED 1.75。还新增了 40 多个设备模型，可用 <code>--device</code> 连接。RISC-V 芯片在 ARM64 电脑和浏览器中获得了 JIT，Xtensa 芯片在 x86-64 上获得了 JIT。被模拟的芯片可以充当 WiFi 接入点。S3、C3 和 C6 可通过定时器从深度睡眠中唤醒。</p>",
+      "discovered": true
+    },
+    {
+      "file": "web/index.html",
+      "en": "<div class=\"go\"><a href=\"https://github.com/mikroverk/esp32sim/releases/tag/v0.5.0\">Release notes and downloads</a></div>",
+      "zh": "<div class=\"go\"><a href=\"https://github.com/mikroverk/esp32sim/releases/tag/v0.5.0\">发行说明与下载</a></div>",
+      "discovered": true
+    },
+    {
+      "file": "web/run.html",
+      "en": "<div class=\"row\"><strong>Panel</strong><span class=\"st\" id=\"lcdstat\">ST7701S 480×480 over the RGB bus — click/drag to touch</span><span class=\"st\" id=\"lcdstate\"></span><span style=\"flex:1\"></span><label class=\"st\">rotate <select id=\"lcdrot\"><option value=\"0\">0°</option><option value=\"90\">90°</option><option value=\"180\">180°</option><option value=\"270\">270°</option></select></label></div>",
+      "zh": "<div class=\"row\"><strong>面板</strong><span class=\"st\" id=\"lcdstat\">ST7701S 480×480，走 RGB 总线 — 点击或拖动可触摸</span><span class=\"st\" id=\"lcdstate\"></span><span style=\"flex:1\"></span><label class=\"st\">旋转 <select id=\"lcdrot\"><option value=\"0\">0°</option><option value=\"90\">90°</option><option value=\"180\">180°</option><option value=\"270\">270°</option></select></label></div>",
+      "discovered": true
+    },
+    {
+      "file": "web/run.html",
+      "en": "<div class=\"row\" id=\"amoled175buttons\" style=\"display:none;margin-top:8px\"><span class=\"boardbtn\" data-pin=\"0\">BOOT (GPIO 0)</span><span class=\"boardbtn\" data-power=\"key\">PWR</span><label class=\"st\"><input type=\"checkbox\" id=\"amoled175usb\"> USB power</label><label class=\"st\"><input type=\"checkbox\" id=\"amoled175bat\" checked> battery</label><label class=\"st\"><input type=\"number\" id=\"amoled175mv\" value=\"3900\" min=\"0\" max=\"8191\" style=\"width:5em\"> mV</label><label class=\"st\"><input type=\"number\" id=\"amoled175pct\" value=\"60\" min=\"0\" max=\"100\" style=\"width:4em\"> %</label></div>",
+      "zh": "<div class=\"row\" id=\"amoled175buttons\" style=\"display:none;margin-top:8px\"><span class=\"boardbtn\" data-pin=\"0\">BOOT (GPIO 0)</span><span class=\"boardbtn\" data-power=\"key\">PWR</span><label class=\"st\"><input type=\"checkbox\" id=\"amoled175usb\"> USB 供电</label><label class=\"st\"><input type=\"checkbox\" id=\"amoled175bat\" checked> 电池</label><label class=\"st\"><input type=\"number\" id=\"amoled175mv\" value=\"3900\" min=\"0\" max=\"8191\" style=\"width:5em\"> mV</label><label class=\"st\"><input type=\"number\" id=\"amoled175pct\" value=\"60\" min=\"0\" max=\"100\" style=\"width:4em\"> %</label></div>",
       "discovered": true
     },
     {
       "file": "cli/src/lib.rs",
-      "en": "None => esp32c6::board::make_board(name).unwrap_or_else(|| { eprintln!(\"--board {}: none, waveshare-c6-lcd147, xiao-esp32c6, socket:PATH or tcp:HOST:PORT on the C6\", name); std::process::exit(2) }),",
-      "zh": "None => esp32c6::board::make_board(name).unwrap_or_else(|| { eprintln!(\"--board {}：none、waveshare-c6-lcd147、xiao-esp32c6，或在 C6 上使用 socket:PATH 或 tcp:HOST:PORT\", name); std::process::exit(2) }),",
+      "en": "eprintln!(\"usage: esp32sim [--chip esp32|s3|c3|c5|c6|p4|s31] --boot rom|app --bootloader B.bin --ptable P.bin --app A.bin [--elf X.elf]... [options]\");",
+      "zh": "eprintln!(\"用法：esp32sim [--chip esp32|s3|c3|c5|c6|p4|s31] --boot rom|app --bootloader B.bin --ptable P.bin --app A.bin [--elf X.elf]... [选项]\");",
+      "discovered": true
+    },
+    {
+      "file": "cli/src/lib.rs",
+      "en": "eprintln!(\"       esp32sim --flash-image flash.bin --boot rom [options]            (a whole flash dump instead of the three images)\");",
+      "zh": "eprintln!(\"       esp32sim --flash-image flash.bin --boot rom [选项]            （用整份闪存转储代替三个镜像）\");",
+      "discovered": true
+    },
+    {
+      "file": "cli/src/lib.rs",
+      "en": "eprintln!(\"       default chip here: {}; esp32sim-c3/c5/c6/p4/s31 are --chip c3 / c5 / c6 / p4 / s31\", chip);",
+      "zh": "eprintln!(\"       此处默认芯片：{}；esp32sim-c3/c5/c6/p4/s31 等同于 --chip c3 / c5 / c6 / p4 / s31\", chip);",
+      "discovered": true
+    },
+    {
+      "file": "cli/src/lib.rs",
+      "en": "eprintln!(\"                        SPI     SCLK:MOSI:CS:DC:st7735|ili9341|ili9486|ili9488|gc9b72  a bit-banged DCS panel\");",
+      "zh": "eprintln!(\"                        SPI     SCLK:MOSI:CS:DC:st7735|ili9341|ili9486|ili9488|gc9b72  位操作 DCS 面板\");",
+      "discovered": true
+    },
+    {
+      "file": "cli/src/lib.rs",
+      "en": "eprintln!(\"                        SPI     SCLK:MOSI:CS:RS:ili9225  a 176x220 panel with its own index/data registers\");",
+      "zh": "eprintln!(\"                        SPI     SCLK:MOSI:CS:RS:ili9225  176x220 面板，自带索引/数据寄存器\");",
+      "discovered": true
+    },
+    {
+      "file": "cli/src/lib.rs",
+      "en": "eprintln!(\"                        SPI     SCLK:MOSI:CS:DC:ssd1351|ssd1351-128x96  a colour OLED\");",
+      "zh": "eprintln!(\"                        SPI     SCLK:MOSI:CS:DC:ssd1351|ssd1351-128x96  彩色 OLED\");",
+      "discovered": true
+    },
+    {
+      "file": "cli/src/lib.rs",
+      "en": "eprintln!(\"                        SPI     SCLK:MOSI:CS:st7920  a 128x64 ST7920 in serial mode (CS active high)\");",
+      "zh": "eprintln!(\"                        SPI     SCLK:MOSI:CS:st7920  串行模式的 128x64 ST7920（CS 高电平有效）\");",
+      "discovered": true
+    },
+    {
+      "file": "cli/src/lib.rs",
+      "en": "eprintln!(\"                        8080    WR:RS:CS:D0:D1:D2:D3:D4:D5:D6:D7:ili9341|ili9486|ili9488  a GPIO-driven 8-bit parallel panel\");",
+      "zh": "eprintln!(\"                        8080    WR:RS:CS:D0:D1:D2:D3:D4:D5:D6:D7:ili9341|ili9486|ili9488  GPIO 驱动的 8 位并口面板\");",
+      "discovered": true
+    },
+    {
+      "file": "cli/src/lib.rs",
+      "en": "eprintln!(\"                        GPIO    SCLK:CS:SO:max6675  a thermocouple converter read by toggling SCLK and CS\");",
+      "zh": "eprintln!(\"                        GPIO    SCLK:CS:SO:max6675  热电偶转换器，通过翻转 SCLK 和 CS 读取\");",
+      "discovered": true
+    },
+    {
+      "file": "cli/src/lib.rs",
+      "en": "eprintln!(\"  --flash-mb N, --psram-mb N   memory sizes (S3 default 8 / 2, C3, C5, C6 and classic 4 / 0, P4 16 / 0, S31 2, mosaico 16 / 16)\");",
+      "zh": "eprintln!(\"  --flash-mb N, --psram-mb N   内存大小（S3 默认 8 / 2，C3、C5、C6 和经典款 4 / 0，P4 16 / 0，S31 2，mosaico 16 / 16）\");",
+      "discovered": true
+    },
+    {
+      "file": "cli/src/lib.rs",
+      "en": "eprintln!(\"  --display-rotate N    the panel is mounted turned: --tft-png and script touches are of the view turned N degrees\");",
+      "zh": "eprintln!(\"  --display-rotate N    面板安装时被旋转：--tft-png 和脚本触摸都按旋转 N 度后的视图\");",
+      "discovered": true
+    },
+    {
+      "file": "cli/src/lib.rs",
+      "en": "eprintln!(\"                        clockwise (0, 90, 180, 270), and the --web page starts with it, as with its ?rotate=N\");",
+      "zh": "eprintln!(\"                        顺时针（0、90、180、270），--web 页面也以此起始，同其 ?rotate=N\");",
+      "discovered": true
+    },
+    {
+      "file": "cli/src/lib.rs",
+      "en": "c => { eprintln!(\"--chip {}: esp32, s3, c3, c5, c6, p4 or s31\", c); std::process::exit(2) }",
+      "zh": "c => { eprintln!(\"--chip {}：esp32、s3、c3、c5、c6、p4 或 s31\", c); std::process::exit(2) }",
+      "discovered": true
+    },
+    {
+      "file": "cli/src/lib.rs",
+      "en": "None => esp32s3::board::make_board(&o.board).unwrap_or_else(|| { eprintln!(\"unknown board '{}' (atech14, waveshare-cam, waveshare-lcd4b, waveshare-amoled18-v2, waveshare-amoled175, stopwatch, cardputer-adv, none, custom, socket:PATH, tcp:HOST:PORT)\", o.board); std::process::exit(2) }),",
+      "zh": "None => esp32s3::board::make_board(&o.board).unwrap_or_else(|| { eprintln!(\"未知开发板 '{}'（atech14、waveshare-cam、waveshare-lcd4b、waveshare-amoled18-v2、waveshare-amoled175、stopwatch、cardputer-adv、none、custom、socket:PATH、tcp:HOST:PORT）\", o.board); std::process::exit(2) }),",
+      "discovered": true
+    },
+    {
+      "file": "cli/src/lib.rs",
+      "en": "esp32::board::make_board(board).unwrap_or_else(|| usage_error(&format!(\"unknown classic ESP32 board '{board}' (none, bare, esp32dev, wroom32, ttgo-tdisplay, cyd, ai-thinker-cam, ulanzi-tc001, waveshare-ros-driver, socket:PATH, tcp:HOST:PORT)\")))",
+      "zh": "esp32::board::make_board(board).unwrap_or_else(|| usage_error(&format!(\"未知经典 ESP32 开发板 '{board}'（none、bare、esp32dev、wroom32、ttgo-tdisplay、cyd、ai-thinker-cam、ulanzi-tc001、waveshare-ros-driver、socket:PATH、tcp:HOST:PORT）\")))",
+      "discovered": true
+    },
+    {
+      "file": "cli/src/lib.rs",
+      "en": "m.bus.board = esp32c5::board::make_board(name).unwrap_or_else(|| usage_error(&format!(\"--board {name}: none or waveshare-c5-mini on the C5\")));",
+      "zh": "m.bus.board = esp32c5::board::make_board(name).unwrap_or_else(|| usage_error(&format!(\"--board {name}：C5 上为 none 或 waveshare-c5-mini\")));",
       "discovered": true
     }
   ]
