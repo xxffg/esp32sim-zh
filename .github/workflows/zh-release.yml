@@ -2,7 +2,7 @@
 # 密钥:仓库 Settings → Secrets and variables → GitHub Actions → New repository secret
 #        DEEPSEEK_API_KEY(翻译)
 #
-# 规则:每 3 天检查一次;只有上游 mikroverk/esp32sim 的 main 真的变了,才合并、翻译、编译、发版。
+# 规则:每月 1 号、16 号检查一次;只有上游 mikroverk/esp32sim 的 main 真的变了,才合并、翻译、编译、发版。
 # 上游没变时整个工作流在 check 阶段结束,不跑任何构建。
 # 除三平台原生二进制外,web 任务还会构建 wasm 浏览器版并拉齐 xterm、mask ROM、演示固件,
 # 产物一并打进每个平台包的 web/ 目录(与上游 Pages 站点同一套文件)。
@@ -149,7 +149,7 @@ jobs:
 
   web:
     name: 构建网页版资源(wasm + xterm + 演示固件)
-    needs: [sync, translate]
+    needs: [check, sync, translate]
     if: needs.sync.result == 'success' && (needs.translate.result == 'success' || needs.translate.result == 'skipped')
     runs-on: ubuntu-latest
     steps:
@@ -209,8 +209,28 @@ jobs:
         run: |
           set -e
           cd .build/build-src
-          sh tools/fetch-demo-assets.sh
-          sh tools/fetch-pocket-tank.sh
+          # raw.githubusercontent 偶发 503:先用 codeload tarball 预置 P4 演示固件(commit 从上游脚本里取,不写死)
+          FW_SHA=$(grep -o 'esp32sim-firmware/[0-9a-f]\{40\}' tools/fetch-p4-firmware.sh | head -n 1 | cut -d/ -f2)
+          if [ -n "$FW_SHA" ] && curl -fsSL --retry 5 --retry-all-errors --retry-delay 5 \
+               "https://codeload.github.com/mikroverk/esp32sim-firmware/tar.gz/$FW_SHA" -o /tmp/esp32sim-fw.tgz; then
+            mkdir -p /tmp/esp32sim-fw
+            tar -xzf /tmp/esp32sim-fw.tgz -C /tmp/esp32sim-fw --wildcards '*/p4/*.bin' || true
+            if cp /tmp/esp32sim-fw/*/p4/*.bin web/wasm/fw/public/ 2>/dev/null; then
+              echo "tarball 预置 P4 固件 $(ls /tmp/esp32sim-fw/*/p4/*.bin | wc -l) 个"
+            else
+              echo "tarball 里没找到 p4/*.bin" >&2
+            fi
+          else
+            echo "codeload 预取不可用,直接走 raw" >&2
+          fi
+          # 其余资源仍由上游脚本按 SHA-256 逐个校验;已校验通过的文件不会重复下载。
+          ok=0
+          for i in 1 2 3 4 5 6 7 8; do
+            if sh tools/fetch-demo-assets.sh && sh tools/fetch-pocket-tank.sh; then ok=1; break; fi
+            echo "拉取失败(第 $i 次),15 秒后重试..."
+            sleep 15
+          done
+          [ "$ok" = 1 ] || { echo "演示资源拉取失败(已重试 8 次)" >&2; exit 1; }
 
       - name: 校验网页资源齐全
         run: |
@@ -233,7 +253,7 @@ jobs:
           if-no-files-found: error
 
   build:
-    needs: [sync, translate, web]
+    needs: [check, sync, translate, web]
     if: needs.sync.result == 'success' && (needs.translate.result == 'success' || needs.translate.result == 'skipped') && needs.web.result == 'success'
     runs-on: ubuntu-latest
     strategy:
