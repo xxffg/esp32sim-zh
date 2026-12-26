@@ -380,6 +380,8 @@ jobs:
 
       - uses: actions/download-artifact@v4
         with:
+          # 只取三平台压缩包;web-dist 是给 build 任务用的中间产物,不进 Release 根目录
+          pattern: '{linux-x86_64,linux-arm64,windows-x86_64}'
           path: dist
           merge-multiple: true
 
@@ -404,6 +406,7 @@ jobs:
             - 上游提交:${{ needs.check.outputs.upstream }}
             - 上游 tag:${{ needs.check.outputs.uptag }}
             - 产物:linux-x86_64、linux-arm64、windows-x86_64(含 SHA256SUMS)
+            - 每个包的 web/ 目录含完整网页版:wasm 模拟器(web/wasm/esp32sim.wasm)、xterm 终端(web/vendor/xterm)、mask ROM 与全部演示固件(web/wasm/fw/)
           files: dist/*
           fail_on_unmatched_files: true
 
