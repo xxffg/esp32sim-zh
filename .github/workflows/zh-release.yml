@@ -4,6 +4,8 @@
 #
 # 规则:每 3 天检查一次;只有上游 mikroverk/esp32sim 的 main 真的变了,才合并、翻译、编译、发版。
 # 上游没变时整个工作流在 check 阶段结束,不跑任何构建。
+# 除三平台原生二进制外,web 任务还会构建 wasm 浏览器版并拉齐 xterm、mask ROM、演示固件,
+# 产物一并打进每个平台包的 web/ 目录(与上游 Pages 站点同一套文件)。
 #
 # 上次构建的上游提交记在 zh/last-upstream.txt(只存 40 位 sha,提交回仓库)。
 name: zh-release
@@ -145,9 +147,94 @@ jobs:
           git commit -m "zh: 更新译文 [skip ci]"
           git push
 
-  build:
+  web:
+    name: 构建网页版资源(wasm + xterm + 演示固件)
     needs: [sync, translate]
     if: needs.sync.result == 'success' && (needs.translate.result == 'success' || needs.translate.result == 'skipped')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: zh
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: 安装 wasm 目标
+        run: rustup target add wasm32-unknown-unknown
+
+      - name: crates 镜像(国内加速)
+        run: |
+          mkdir -p .cargo
+          cat > .cargo/config.toml <<'EOF'
+          [source.crates-io]
+          replace-with = "rsproxy"
+          [source.rsproxy]
+          registry = "sparse+https://rsproxy.cn/index/"
+          [net]
+          git-fetch-with-cli = true
+          EOF
+
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            .build/target
+          key: cargo-wasm32-${{ needs.check.outputs.upstream }}
+
+      - name: 生成 build-src(模式 B,含汉化后的 web/)
+        run: |
+          OVL="$PWD/.build/overlay"
+          mkdir -p "$OVL/docs"
+          cp -r docs/zh "$OVL/docs/zh"
+          node tools/apply-zh.mjs --upstream . --out .build/build-src --strings zh/strings.json --overlay "$OVL"
+
+      - name: 构建 wasm 模拟器(web/wasm/esp32sim.wasm)
+        env:
+          CARGO_TARGET_DIR: ${{ github.workspace }}/.build/target
+        run: |
+          set -e
+          cd .build/build-src
+          # 与上游 tools/wasm-build.sh 相同的编译策略,只是目标目录指向被缓存的 .build/target
+          . ./tools/wasm-rustflags.sh
+          export RUSTC="$(rustup which rustc)"
+          "$(rustup which cargo)" build --release --target wasm32-unknown-unknown -p esp32sim-wasm
+          cp "$CARGO_TARGET_DIR/wasm32-unknown-unknown/release/esp32sim_wasm.wasm" web/wasm/esp32sim.wasm
+          ls -la web/wasm/esp32sim.wasm
+          node tools/check-wasm-sections.mjs web/wasm/esp32sim.wasm
+
+      - name: 拉取 xterm、mask ROM 与演示固件(与 Pages 站点同源)
+        run: |
+          set -e
+          cd .build/build-src
+          sh tools/fetch-demo-assets.sh
+          sh tools/fetch-pocket-tank.sh
+
+      - name: 校验网页资源齐全
+        run: |
+          set -e
+          W=.build/build-src/web
+          test -s "$W/wasm/esp32sim.wasm"
+          test -s "$W/vendor/xterm/xterm.js"
+          test -s "$W/vendor/xterm/xterm.css"
+          test -d "$W/wasm/fw/public"
+          n=$(ls "$W/wasm/fw/public" | wc -l)
+          echo "web/wasm/fw/public 文件数: $n"
+          test "$n" -ge 100
+          ls "$W/wasm/fw"/*_rom.elf
+          du -sh "$W"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: web-dist
+          path: .build/build-src/web
+          if-no-files-found: error
+
+  build:
+    needs: [sync, translate, web]
+    if: needs.sync.result == 'success' && (needs.translate.result == 'success' || needs.translate.result == 'skipped') && needs.web.result == 'success'
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
@@ -167,6 +254,12 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '20'
+
+      - name: 下载网页版资源(wasm + xterm + 演示固件)
+        uses: actions/download-artifact@v4
+        with:
+          name: web-dist
+          path: .build/web-dist
 
       - name: 安装交叉工具链
         run: |
@@ -228,8 +321,10 @@ jobs:
           cp README.md "dist/$pkg/" 2>/dev/null || true
           cp .build/build-src/docs/zh/*.md "dist/$pkg/docs/" 2>/dev/null || true
           cp .build/build-src/tools/fetch-rom-elfs.sh "dist/$pkg/tools/" 2>/dev/null || true
-          cp -r .build/build-src/web "dist/$pkg/web"
-          rm -rf "dist/$pkg/web/wasm/fw/public"
+          cp -r .build/web-dist "dist/$pkg/web"
+          test -s "dist/$pkg/web/wasm/esp32sim.wasm"
+          test -s "dist/$pkg/web/vendor/xterm/xterm.js"
+          test -d "dist/$pkg/web/wasm/fw/public"
           tar -czf "dist/$pkg.tar.gz" -C dist "$pkg"
           rm -rf "dist/$pkg"
           cd dist && sha256sum ./*.tar.gz > SHA256SUMS.txt && cat SHA256SUMS.txt
