@@ -3154,7 +3154,7 @@
     {
       "file": "cli/src/lib.rs",
       "en": "eprintln!(\"usage: esp32sim [--chip esp32|s3|c3|c5|c6|p4|s31] --boot rom|app --bootloader B.bin --ptable P.bin --app A.bin [--elf X.elf]... [options]\");",
-      "zh": "eprintln!(\"用法：esp32sim [--chip esp32|s3|c3|c5|c6|p4|s31] --boot rom|app --bootloader B.bin --ptable P.bin --app A.bin [--elf X.elf]... [选项]\");",
+      "zh": "eprintln!(\"usage: esp32sim [--chip esp32|s3|c3|c5|c6|p4|s31] --boot rom|app --bootloader B.bin --ptable P.bin --app A.bin [--elf X.elf]... [选项]\");",
       "discovered": true
     },
     {
