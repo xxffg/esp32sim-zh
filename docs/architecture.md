@@ -53,6 +53,7 @@ esp-periph/   the peripheral IP Espressif chips share, one file each (UART, USB-
               SHA/AES/RSA, I2S, RMT, GP-SPI, I2C, SDMMC, USB-OTG), the `Device` trait they
               implement, and `device_set!`: the one table per chip that generates dispatch,
               interrupt sources, clock ticks and timer deadlines
+device-api/   the traits a device model outside the chip implements (`I2cDevice`); depends on nothing
 emu-core/     what every core shares: the Bus contract (with the TLB/page-version hooks a JIT
               needs), the Core trait a machine drives, Trap, ClockTree, and the AArch64 and
               x86-64 encoders (jit_a64.rs, jit_x64.rs)
@@ -72,7 +73,9 @@ web/          index.html: the landing page; run.html: board drawing, console, We
 wasm/         esp32sim-wasm: C ABI over Machine plus the guarded browser-JIT handoff
 wasm-jit/     receipt-priced wasm emitter; first SRAM opcode slice, shared-memory sidecars
 riscv-rv32/   RV32IMAC decoder (sampled objdump checks), interpreter, disassembler; RV32F
-              (soft-float) and its lazy-FPU traps for the ESP32-P4, behind misa.F
+              (soft-float) and its lazy-FPU traps for the ESP32-P4, behind misa.F;
+              block.rs the decoded blocks, jit.rs their JIT (the AArch64 and WebAssembly
+              backends inside, jit/x64.rs the x86-64 one, jit/host.rs what the native two share)
 esp32c3/      the C3 SoC: memory map, interrupt matrix, cache controller, RNG; peripheral models
               shared with esp32s3 where the IP is identical
 esp32c6/      the C6 SoC: unified memory map and MMU, interrupt matrix + PLIC/INTPRI, L1 cache,
@@ -124,18 +127,19 @@ tools/        PIE table generator (TRM-derived), bench.py (interleaved A/B bench
   accesses to start a block, ending a block when the bus reports an interrupt-line change, and
   comparing the actual `pc` with the fall-through address after every instruction. Blocks are
   validated by the write-versions of the pages they were decoded from (256-byte pages, see
-  decisions.md). `step()` — one instruction per call, with a 16K-entry decode cache — remains
+  decisions.md). On native hosts one `Core::run` call goes on from block to block until the
+  machine has something to do (`run_blocks`, [EX287](experiments.md#ex287)). `step()` — one instruction per call, with a 16K-entry decode cache — remains
   for tracing, profiling, breakpoints and watchpoints.
-- **JIT** (`jit/`, AArch64 and x86-64 on macOS/Linux; `x64.rs` mirrors the AArch64 emitter and
+- **JIT** (`jit/`, AArch64 on macOS/Linux, x86-64 on macOS/Linux/Windows; `x64.rs` mirrors the AArch64 emitter and
   `host.rs` holds what both share): every block is also compiled to native code (on x86-64 at
   its 32nd entry, `XTENSA_JIT_HOT`; as it is decoded on AArch64) with the
   same exit rules, so the interpreter is the oracle (`--no-jit` must give identical output).
   ALU, shifts, moves, compares, all branches, and loads/stores through an inline probe of the
-  bus's TLB (`Bus::fast_mem`) are native; misses and peripheral addresses call bus helpers; everything else (calls, returns, `entry`, special registers, FPU, PIE, MAC16) calls
+  bus's TLB (`Bus::fast_mem`) are native; misses and peripheral addresses call bus helpers; x86-64 also compiles calls, `entry`, `loop`, single-precision FP and most PIE; everything else (special registers, MAC16 and, on AArch64, calls, returns, `entry`, FPU, PIE) calls
   back into `exec_insn` for that one instruction and continues natively. Guest registers are
   addressed as `ar[(windowbase*4 + n) & 63]` from the window base cached at block entry;
   the window-overflow pre-check is emitted once per frame count per block. The encoders,
-  `emu-core/src/jit_a64.rs` (about 100 instructions) and `emu-core/src/jit_x64.rs` (244 encodings
+  `emu-core/src/jit_a64.rs` (about 100 instructions) and `emu-core/src/jit_x64.rs` (316 encodings
   in its fixture), are checked against fixtures clang assembled; code lives in a `MAP_JIT`
   region on macOS and an RWX mapping on Linux (x86-64 needs no instruction-cache maintenance). The browser build has a second backend
   (`jit/wasm*.rs`): hot blocks become WebAssembly functions in the module's function table, with
@@ -222,27 +226,42 @@ than bursting if it falls > 0.5 s behind). Work that costs host syscalls — rea
 sockets — runs on its own emulated-time cadence rather than every round, because at 240 MHz a
 per-round syscall costs more than the instructions it interleaves with.
 
-**Virtual quanta** (S3 only: no other bus arms deferral, `SocBus::can_defer`; the same holds for
-round batching, [EX177](experiments.md#ex177)). When exactly one core is busy and every other core is idle, the per-quantum
-cut serves nobody: no other core runs between the quanta, and nothing else can change until the
-next device deadline. `run_unmodeled` then gives the busy core one budget of up to `vq_max` quanta
-(`Machine::vq_max`, 1024 in the browser build, 1 natively) and afterwards closes the rounds it
-spanned exactly as the loop would have closed them one by one. The run length is bounded so that
-no interior boundary has work: no device flush (`SocBus::next_deadline`), script event, page push,
-timer wake-up of an idle core, cycle or instruction limit. A device register is reached only at
-exact device time: while such a run is active the bus is armed (`SocBus::set_defer`), the executor
-asks `Bus::defer_access` before a word access (a 16-register scan covers PIE and MAC16 operands),
-and a hit stops in front of the instruction; the machine closes the completed rounds and finishes
-the current quantum the ordinary way, where the access executes. A run that a register cuts short
-inside two quanta doubles a skip counter, so firmware that polls registers every few instructions
-is left alone. Results are bit-identical with `vq_max = 1`: the TinyDraw and pocket-tank batteries
-keep their pinned instruction totals and console hashes, and the Atech, SID and panel goldens keep
-their WAV hashes (`ESP32SIM_VQ_NATIVE=1 ESP32SIM_VQ=1000 --no-jit`; the AArch64 JIT's helpers have
-no deferral guard, which is why the native default is off). `SocBus::vq_violations` counts any
-register access that escaped deferral; it must stay zero for the claim to hold. The S3 bus also
-lengthens its device-tick backstop from 256 to 32,768 cycles while no cadence-driven device is
-active (I2S, LCD_CAM, GDMA, WiFi, AES/SHA DMA, SPI2, RMT, GPIO changes, the RTC watchdog, USB SOF
-interrupts), which is what lets a run reach the next timer deadline.
+**Virtual quanta** (on the S3 in the browser build, `SocBus::can_defer`, which also admits round
+batching, [EX177](experiments.md#ex177); on the classic ESP32 natively, `SocBus::can_run_ahead`,
+[EX285](experiments.md#ex285)). When exactly one core is busy and every other core is idle, the
+per-quantum cut serves nobody: no other core runs between the quanta, and nothing else can change
+until the next device deadline. `run_unmodeled` then gives the busy core one budget of up to
+`vq_max` quanta (`Machine::vq_max`, `Soc::VQ_DEFAULT`: 1024 for the S3 in the browser build and the
+classic ESP32 natively, else 1) and afterwards closes the rounds it spanned, in one step natively,
+with the result the loop has when it closes them one by one. The run length is bounded so that no
+interior boundary has work: no device flush (`SocBus::run_ahead_limit`), script event, page push,
+console drain, timer wake-up of an idle core, cycle or instruction limit. A device register is
+reached only at exact device time: while such a run is active the bus is armed
+(`SocBus::set_defer`), the executor asks `Bus::defer_access` before a data access (a 16-register
+scan covers PIE and MAC16 operands), and a hit stops in front of the instruction; the machine closes
+the completed rounds and finishes the current quantum the ordinary way, where the access executes. A
+run that a register cuts short inside two quanta doubles a skip counter, so firmware that polls
+registers every few instructions is left alone. Results are bit-identical with `vq_max = 1`: the
+TinyDraw and pocket-tank batteries keep their pinned instruction totals and console hashes, and the
+Atech, SID and panel goldens keep their WAV hashes (`ESP32SIM_VQ_NATIVE=1 ESP32SIM_VQ=1000
+--no-jit`; natively the S3's runs go to the interpreter, which is why its native default is off).
+The S3's `SocBus::vq_violations` counts any register access that escaped deferral; it must stay zero
+for the claim to hold.
+
+The classic ESP32's bus refuses a register access itself while it is armed (`Bus::refuses_deferred`),
+so native code stays in use in such a run and its memory helpers need no test of their own; an
+instruction that native code hands to the interpreter is asked before it runs. The bound on device
+time is `next_deadline`, the Wi-Fi link's next time (`StationLink::quiet_until`) and, while an LEDC
+channel has a duty update pending or fades, its timer's next wrap, which `next_deadline` names only if it
+raises an interrupt. Single rounds stay while I2S DMA, MCPWM, the RTC watchdog or a NAT with an open
+flow is active, and with a board on the UART pins that names no deadline. With a board on the pins one
+more single round follows every new LEDC duty: the board reads the PWM before the devices' time of a
+tick, and may name its next deadline from it. A run also stops in front of a VHCI hook, whose controller reads the
+clock. Observers, real-time pacing and function probes keep single rounds on every chip.
+
+The S3 bus also lengthens its device-tick backstop from 256 to 32,768 cycles while no cadence-driven
+device is active (I2S, LCD_CAM, GDMA, WiFi, AES/SHA DMA, SPI2, RMT, GPIO changes, the RTC watchdog,
+USB SOF interrupts), which is what lets a run reach the next timer deadline.
 
 With a cost model, each core has a next-ready timestamp in the one shared device timeline. The
 machine runs the ready core with the lowest timestamp, breaking ties by core index, and advances

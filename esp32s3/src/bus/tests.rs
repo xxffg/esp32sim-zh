@@ -2139,3 +2139,83 @@ fn uart_busy_clears_once_the_fifo_is_drained() {
     bus.tick(1);
     assert!(!bus.uart_busy, "drained and expired: nothing needs time");
 }
+
+/// `esp_hmac_calculate`'s register sequence for a one-block message (IDF v5.5.4 hwcrypto_reg.h:92-109), at the
+/// HMAC block's address: the key goes from the eFuse to the HMAC block, and the firmware never reads it.
+#[test]
+fn hmac_takes_its_key_from_the_efuse_at_the_bus() {
+    const HMAC: u32 = 0x6003_e000;
+    fn digest(bus: &mut SocBus, key_id: u32, message: &[u8]) -> (u32, String) {
+        let mut block = [0u8; 64];
+        block[..message.len()].copy_from_slice(message);
+        block[message.len()] = 0x80;
+        block[56..].copy_from_slice(&(message.len() as u64 * 8 + 512).to_be_bytes());
+        for (off, value) in [(0x40, 1), (0x44, 8), (0x48, key_id), (0x4c, 1)] { bus.write32(HMAC + off, value).unwrap(); }
+        let error = bus.read32(HMAC + 0x68).unwrap();
+        for (i, word) in block.chunks(4).enumerate() { bus.write32(HMAC + 0x80 + 4 * i as u32, u32::from_le_bytes(word.try_into().unwrap())).unwrap(); }
+        bus.write32(HMAC + 0x50, 1).unwrap();
+        bus.write32(HMAC + 0xf4, 1).unwrap();
+        (error, (0..8).flat_map(|i| bus.read32(HMAC + 0xc0 + 4 * i).unwrap().to_le_bytes()).map(|b| format!("{b:02x}")).collect())
+    }
+    let mut bus = SocBus::new(1024, 1024, [0; 6]);
+    let mut key = [0; 32];
+    key[..4].copy_from_slice(b"Jefe");
+    bus.periph.efuse.burn_hmac_key(3, &key);
+    // RFC 4231 test case 2
+    let expected = (0, "5bdcc146bf60754e6a042426089575c75a003f089d2739839dec58b964ec3843".to_string());
+    assert_eq!(digest(&mut bus, 3, b"what do ya want for nothing?"), expected);
+    assert_eq!(digest(&mut bus, 2, b"what do ya want for nothing?"), (1, "0".repeat(64)), "a blank key block is a configuration error");
+    bus.write32(0x6000_7030, 0).unwrap();                               // RD_REPEAT_DATA0: RD_DIS is read-only
+    assert_eq!(bus.read32(0x6000_70fc).unwrap(), 0, "KEY3 stays read-protected");
+    assert_eq!(digest(&mut bus, 3, b"what do ya want for nothing?"), expected);
+}
+
+#[test]
+fn occupying_the_idf_cache_heap_preserves_the_rest_of_the_mmu_page() {
+    let mut bus = SocBus::new(PAGE as usize, 0, [0; 6]);
+    bus.flash[..4].copy_from_slice(&0x11223344u32.to_le_bytes());
+    let end = CACHE_HEAP_BYTES as usize;
+    bus.flash[end..end + 4].copy_from_slice(&0x55667788u32.to_le_bytes());
+    bus.write32(MMU_TABLE, 0).unwrap();
+    assert_eq!(bus.read32(DBUS_LOW).unwrap(), 0x11223344);
+    assert_eq!(bus.write32(DBUS_LOW, 0), Err(Fault::Prohibited));
+
+    bus.write32(DCACHE_CTRL, 1 << 3).unwrap(); // 32-byte cache lines
+    bus.write32(DCACHE_OCCUPY_ADDR, DBUS_LOW).unwrap();
+    bus.write32(DCACHE_OCCUPY_SIZE, CACHE_HEAP_BYTES / 32).unwrap();
+    bus.write32(DCACHE_OCCUPY_CTRL, 1).unwrap();
+    bus.write32(DBUS_LOW + 0x24, 0x12345678).unwrap();
+    assert_eq!(bus.read32(DBUS_LOW + CACHE_HEAP_BYTES).unwrap(), 0x55667788);
+    assert_eq!(bus.read32(DBUS_LOW + 0x24).unwrap(), 0x12345678);
+    assert_eq!(bus.read32(IBUS_LOW).unwrap(), 0x11223344);
+    assert_eq!(bus.write32(DBUS_LOW + CACHE_HEAP_BYTES, 0), Err(Fault::Prohibited));
+
+    esp_soc::SocBus::reboot(&mut bus, [0; 6]);
+    bus.write32(MMU_TABLE, 0).unwrap();
+    assert_eq!(bus.read32(DBUS_LOW).unwrap(), 0x11223344);
+    assert_eq!(bus.write32(DBUS_LOW, 0), Err(Fault::Prohibited));
+}
+
+#[test]
+fn only_the_idf_reservation_maps_a_heap_even_without_a_mapped_page() {
+    for mode in 0..3 {
+        let mut bus = SocBus::new(PAGE as usize, 0, [0; 6]);
+        let lines = CACHE_HEAP_BYTES / (16 << mode);
+        for (addr, size, config, start) in [
+            (DBUS_LOW + 32, lines, mode, 1), (DBUS_LOW, lines - 1, mode, 1),
+            (DBUS_LOW, lines, 3, 1), (DBUS_LOW, lines, mode, 0),
+        ] {
+            bus.write32(DCACHE_CTRL, config << 3).unwrap();
+            bus.write32(DCACHE_OCCUPY_ADDR, addr).unwrap();
+            bus.write32(DCACHE_OCCUPY_SIZE, size).unwrap();
+            bus.write32(DCACHE_OCCUPY_CTRL, start).unwrap();
+            assert!(bus.write32(DBUS_LOW, 0x1234).is_err());
+        }
+        bus.write32(DCACHE_OCCUPY_CTRL, 1).unwrap();
+        let end = DBUS_LOW + CACHE_HEAP_BYTES;
+        bus.write32(end - 4, 0xdead_beef).unwrap();
+        assert_eq!(bus.read32(end - 4).unwrap(), 0xdead_beef);
+        assert!(bus.read32(end).is_err());
+        assert!(bus.read32(IBUS_LOW).is_err());
+    }
+}

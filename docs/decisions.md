@@ -280,6 +280,16 @@ Things that cost real time to find out, recorded so they do not have to be found
   helpers never fill anything. While the interrupt lines are dirty the JIT gets an empty table: a helper
   ends the block there (`block_break`), an inline access would not. The entries point into the bus's
   buffers, so replace the flash only through `set_flash_size`.
+- **The RV32 JIT's x86-64 backend mirrors the AArch64 one, and nothing else differs** (EX286).
+  `riscv-rv32/src/jit/x64.rs` has the same exits, helper calls and per-block counters, so one
+  oracle (the block interpreter) and one set of tests cover both. Where the hosts force a
+  difference: System V keeps six registers across calls, so the initial budget lives in the frame
+  and "instructions used" is that budget less the one left, worked out only where a region is
+  left. `div` and `idiv` fault on a zero divisor and on `i32::MIN / -1`, so 0 and -1 are answered
+  before the divide. `bsr` and `bsf` set no result for 0, so `clz` and `ctz` select 32 by the zero
+  flag. Shifts and bit tests take their count modulo 32 as RISC-V does and need no mask.
+  Guest registers stay in memory, as on AArch64: x86 reads them as operands, and an
+  allocator would be a different JIT.
 - **What is left** (exclusive time, SID): ~36 % generated code, ~29 % the dispatch between
   blocks (lookup, validation, bounds, prologue/epilogue), ~9 % slow-path memory, ~6 %
   fallbacks. Direct block chaining is next; register caching and inlining `call8`/`entry`/
@@ -383,6 +393,7 @@ Things that cost real time to find out, recorded so they do not have to be found
   later; anything deferred to a scheduling-quantum boundary loses that race and returns stale
   data. Found on the C3, where a SPI flash ID read came back as zeros on one boot path and not
   the other — the kind of bug that looks like firmware flakiness until you diff against silicon.
+  For a timed device, BUSY rises with the command and the result arrives when BUSY falls, because the guest can see that wait.
 - **What is board wiring must survive a chip reset**: flash JEDEC capacity, strapping pins, the
   MAC. Re-creating the peripheral set on reboot silently reverted all three to defaults, and the
   emulator started reporting a different flash size from the second boot onward.
@@ -446,7 +457,9 @@ opted into so ordinary trap analysis need not pay their fragmentation cost.
   `Yield`) and the browser's external quantum. Inside a virtual-quantum run and a
   round batch it only breaks them where a deferred access or a sleep already does, so the rest of
   the round finishes the ordinary way; a virtual quantum broken by a request does not count
-  against virtual quanta (`vq_penalty`). The taken branch is out of line (`#[cold]`), so the
+  against virtual quanta (`vq_penalty`). Natively the core goes from block to block within such a
+  run (EX287), so a request from another host thread can wait for the run's end, at most `vq_max`
+  quanta. The taken branch is out of line (`#[cold]`), so the
   loops keep only a load and a branch not taken.
 - **A stop never cuts a round.** A `max_cycles` cut ends the round early and so changes the
   interleaving of two busy cores; a request waits for the round's end, so a run that is stopped
