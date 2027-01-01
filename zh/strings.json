@@ -2,7 +2,7 @@
   "meta": {
     "generator": "tools/zh-bootstrap.mjs",
     "upstream": "HEAD",
-    "count": 540,
+    "count": 546,
     "note": "en/zh 为精确文本(多行用 \\n 连接);en 唯一时唯一匹配,occ 表示取第几次出现",
     "discoveredAt": "2026-11-21T14:09:30.397Z"
   },
@@ -1041,12 +1041,6 @@
     },
     {
       "file": "web/index.html",
-      "en": "    <p>Every demo is a real firmware image booting through the real ROM inside this tab. Nothing runs on a server. The first load fetches the emulator (about 5 MB); firmware after that is small, except Linux's 16 MB flash and Pocket Tank's 7.6 MB model.</p>",
-      "zh": "    <p>每个演示都是真实固件镜像，在这个标签页里经真实 ROM 启动。没有任何东西跑在服务器上。首次加载会取回模拟器（约 5 MB）；之后的固件都很小，只有 Linux 的 16 MB flash 和 Pocket Tank 的 7.6 MB 模型例外。</p>",
-      "occ": 1
-    },
-    {
-      "file": "web/index.html",
       "en": "      <div class=\"body\"><div class=\"meta\"><span>ESP32-S3</span><span>LVGL · touch · audio</span></div>",
       "zh": "      <div class=\"body\"><div class=\"meta\"><span>ESP32-S3</span><span>LVGL · 触控 · 音频</span></div>",
       "occ": 1
@@ -1727,12 +1721,6 @@
       "file": "web/index.html",
       "en": "    <a class=\"button primary\" href=\"run.html?wasm\">Configure a machine →</a>",
       "zh": "    <a class=\"button primary\" href=\"run.html?wasm\">配置一台机器 →</a>",
-      "occ": 1
-    },
-    {
-      "file": "web/index.html",
-      "en": "  <div class=\"row\"><a href=\"https://github.com/mikroverk/esp32sim\">source</a><a href=\"https://github.com/mikroverk/esp32sim#readme\">README</a><a href=\"https://github.com/mikroverk/esp32sim/blob/main/LICENSE\">MIT license</a><a href=\"https://github.com/mikroverk/esp32sim/releases\">releases</a></div>",
-      "zh": "  <div class=\"row\"><a href=\"https://github.com/mikroverk/esp32sim\">源码</a><a href=\"https://github.com/mikroverk/esp32sim#readme\">README</a><a href=\"https://github.com/mikroverk/esp32sim/blob/main/LICENSE\">MIT 许可证</a><a href=\"https://github.com/mikroverk/esp32sim/releases\">发行版</a></div>",
       "occ": 1
     },
     {
@@ -3171,12 +3159,6 @@
     },
     {
       "file": "cli/src/lib.rs",
-      "en": "eprintln!(\"                        SPI     SCLK:MOSI:CS:DC:st7735|ili9341|ili9486|ili9488|gc9b72  a bit-banged DCS panel\");",
-      "zh": "eprintln!(\"                        SPI     SCLK:MOSI:CS:DC:st7735|ili9341|ili9486|ili9488|gc9b72  位操作 DCS 面板\");",
-      "discovered": true
-    },
-    {
-      "file": "cli/src/lib.rs",
       "en": "eprintln!(\"                        SPI     SCLK:MOSI:CS:RS:ili9225  a 176x220 panel with its own index/data registers\");",
       "zh": "eprintln!(\"                        SPI     SCLK:MOSI:CS:RS:ili9225  176x220 面板，自带索引/数据寄存器\");",
       "discovered": true
@@ -3245,6 +3227,60 @@
       "file": "cli/src/lib.rs",
       "en": "m.bus.board = esp32c5::board::make_board(name).unwrap_or_else(|| usage_error(&format!(\"--board {name}: none or waveshare-c5-mini on the C5\")));",
       "zh": "m.bus.board = esp32c5::board::make_board(name).unwrap_or_else(|| usage_error(&format!(\"--board {name}：C5 上为 none 或 waveshare-c5-mini\")));",
+      "discovered": true
+    },
+    {
+      "file": "web/index.html",
+      "en": "<p>Every demo is a real firmware image booting through the real ROM inside this tab. Nothing runs on a server. The first load fetches the emulator (about 5 MB); firmware after that is small, except Linux's 16 MB flash and Pocket Tank's 7.6 MB model. <a href=\"https://eric2100.github.io/esp32sim/\"><span lang=\"zh-Hant\">繁體中文版</span> ↗</a> (community translation)</p>",
+      "zh": "<p>每个演示都是真实的固件镜像。它在本标签页内通过真实的 ROM 启动。没有任何内容在服务器上运行。首次加载会获取模拟器（约 5 MB）。之后的固件都很小，但 Linux 的 16 MB 闪存和 Pocket Tank 的 7.6 MB 模型除外。<a href=\"https://eric2100.github.io/esp32sim/\"><span lang=\"zh-Hant\">繁體中文版</span> ↗</a>（社区翻译）</p>",
+      "discovered": true
+    },
+    {
+      "file": "web/index.html",
+      "en": "<div class=\"row\"><a href=\"https://github.com/mikroverk/esp32sim\">source</a><a href=\"https://github.com/mikroverk/esp32sim#readme\">README</a><a href=\"https://github.com/mikroverk/esp32sim/blob/main/LICENSE\">MIT license</a><a href=\"https://github.com/mikroverk/esp32sim/releases\">releases</a><a href=\"https://eric2100.github.io/esp32sim/\" title=\"Community translation\" lang=\"zh-Hant\">繁體中文 ↗</a></div>",
+      "zh": "<div class=\"row\"><a href=\"https://github.com/mikroverk/esp32sim\">源代码</a><a href=\"https://github.com/mikroverk/esp32sim#readme\">README</a><a href=\"https://github.com/mikroverk/esp32sim/blob/main/LICENSE\">MIT 许可证</a><a href=\"https://github.com/mikroverk/esp32sim/releases\">发布版本</a><a href=\"https://eric2100.github.io/esp32sim/\" title=\"社区翻译\" lang=\"zh-Hant\">繁體中文 ↗</a></div>",
+      "discovered": true
+    },
+    {
+      "file": "cli/src/lib.rs",
+      "en": "eprintln!(\"                        SPI     SCLK:MOSI:CS:DC:st7735|st7789|ili9341|ili9486|ili9488|gc9b72|gc9d01|gc9a01  a bit-banged DCS panel\");",
+      "zh": "eprintln!(\"                        SPI     SCLK:MOSI:CS:DC:st7735|st7789|ili9341|ili9486|ili9488|gc9b72|gc9d01|gc9a01  位操作驱动的 DCS 面板\");",
+      "discovered": true
+    },
+    {
+      "file": "cli/src/lib.rs",
+      "en": "eprintln!(\"                                                 (two gc9d01/gc9a01 may share the bus, each on its own CS)\");",
+      "zh": "eprintln!(\"                                                 （两个 gc9d01/gc9a01 可共用总线，各自使用独立的 CS）\");",
+      "discovered": true
+    },
+    {
+      "file": "cli/src/lib.rs",
+      "en": "eprintln!(\"                                                 (st7789-240x240, st7789-170x320, st7789-135x240: the smaller glasses)\");",
+      "zh": "eprintln!(\"                                                 （st7789-240x240、st7789-170x320、st7789-135x240：较小的眼镜屏）\");",
+      "discovered": true
+    },
+    {
+      "file": "cli/src/lib.rs",
+      "en": "eprintln!(\"                        SPI     SCLK:MOSI:CS:DC:RST:BUSY:ssd1677  an 800x480 black/white e-paper\");",
+      "zh": "eprintln!(\"                        SPI     SCLK:MOSI:CS:DC:RST:BUSY:ssd1677  一块 800x480 黑白电子纸\");",
+      "discovered": true
+    },
+    {
+      "file": "cli/src/lib.rs",
+      "en": "eprintln!(\"  --uart1-link listen:H:P|connect:H:P   wire UART1 to another emulator's, both on one emulated clock\");",
+      "zh": "eprintln!(\"  --uart1-link listen:H:P|connect:H:P   将 UART1 连接到另一个模拟器的 UART1，两者共用一个模拟时钟\");",
+      "discovered": true
+    },
+    {
+      "file": "cli/src/lib.rs",
+      "en": "\"--efuse-user-data\" => o.efuse_user_data = Some(efuse_text(&next()).unwrap_or_else(|| usage_error(\"--efuse-user-data: expected 1 to 32 bytes of text\"))),",
+      "zh": "\"--efuse-user-data\" => o.efuse_user_data = Some(efuse_text(&next()).unwrap_or_else(|| usage_error(\"--efuse-user-data：需要 1 到 32 字节的文本\"))),",
+      "discovered": true
+    },
+    {
+      "file": "cli/src/lib.rs",
+      "en": "\"--efuse-hmac-key\" => o.efuse_hmac_keys.push(efuse_key(&next()).unwrap_or_else(|| usage_error(\"--efuse-hmac-key: expected N:HEX, a key block 0 to 5 and 64 hexadecimal digits\"))),",
+      "zh": "\"--efuse-hmac-key\" => o.efuse_hmac_keys.push(efuse_key(&next()).unwrap_or_else(|| usage_error(\"--efuse-hmac-key：需要 N:HEX，密钥块 0 到 5，以及 64 个十六进制数字\"))),",
       "discovered": true
     }
   ]

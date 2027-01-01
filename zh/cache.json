@@ -63,6 +63,11 @@
       "model": "deepseek-chat",
       "updatedAt": "2026-12-26T02:28:34.338Z"
     },
+    "1a01f4ce4a31137dcbc6ccbe03dd64cfb78f75676593dd80f4315e564ed113a6": {
+      "zh": "eprintln!(\"                        SPI     SCLK:MOSI:CS:DC:RST:BUSY:ssd1677  一块 800x480 黑白电子纸\");",
+      "model": "deepseek-chat",
+      "updatedAt": "2027-01-01T09:00:22.376Z"
+    },
     "1b39b203db0d396ff33d69fd5920b4e7fe8b6002a23917c1a561659ec9fff247": {
       "zh": "None => esp32s3::board::make_board(&o.board).unwrap_or_else(|| { eprintln!(\"未知开发板 '{}'（atech14、waveshare-cam、waveshare-lcd4b、waveshare-amoled18-v2、waveshare-amoled175、stopwatch、cardputer-adv、none、custom、socket:PATH、tcp:HOST:PORT）\", o.board); std::process::exit(2) }),",
       "model": "deepseek-chat",
@@ -88,6 +93,11 @@
       "model": "deepseek-chat",
       "updatedAt": "2026-12-02T04:11:16.111Z"
     },
+    "253d50251aa12be99f47cf8cfc39bdb8a5cfa2e6de80bef5cf5e48ffb3049daa": {
+      "zh": "\"--efuse-hmac-key\" => o.efuse_hmac_keys.push(efuse_key(&next()).unwrap_or_else(|| usage_error(\"--efuse-hmac-key：需要 N:HEX，密钥块 0 到 5，以及 64 个十六进制数字\"))),",
+      "model": "deepseek-chat",
+      "updatedAt": "2027-01-01T09:00:22.376Z"
+    },
     "2c1175157235799aeb4762cb26ac0c7f0df8cfac75b57c654787bde08482451f": {
       "zh": "esp32::board::make_board(board).unwrap_or_else(|| usage_error(&format!(\"未知经典 ESP32 开发板 '{board}'（none、bare、esp32dev、wroom32、ttgo-tdisplay、cyd、ai-thinker-cam、ulanzi-tc001、waveshare-ros-driver、socket:PATH、tcp:HOST:PORT）\")))",
       "model": "deepseek-chat",
@@ -102,6 +112,11 @@
       "zh": "eprintln!(\"  --max-seconds S       模拟 S 秒后停止（务必指定：运行会返回）\");",
       "model": "deepseek-chat",
       "updatedAt": "2026-11-26T04:38:58.913Z"
+    },
+    "357c150f624c3266c6a5159c5ae3b0068cd81295f1fafa384d98696256041b8b": {
+      "zh": "eprintln!(\"  --uart1-link listen:H:P|connect:H:P   将 UART1 连接到另一个模拟器的 UART1，两者共用一个模拟时钟\");",
+      "model": "deepseek-chat",
+      "updatedAt": "2027-01-01T09:00:22.376Z"
     },
     "370a574d371bde89a8988dc6ceb1e1a71971f20371891226a36f2b304aa98a45": {
       "zh": "<li><a href=\"https://github.com/mikroverk/esp32sim/blob/main/docs/cli.md\"><b>新增 40 多种设备模型：</b>传感器、显示屏、时钟等，通过 <code>--device</code> 接入</a></li>",
@@ -142,6 +157,11 @@
       "zh": "eprintln!(\"       esp32sim --flash-image flash.bin --boot rom [选项]            （用整份闪存转储代替三个镜像）\");",
       "model": "deepseek-chat",
       "updatedAt": "2026-12-26T02:28:36.646Z"
+    },
+    "43497328a8a7dd4b0fdb36eb8ed4fa17c0a99412c4c746f2b306a2207156f9d0": {
+      "zh": "eprintln!(\"                                                 （两个 gc9d01/gc9a01 可共用总线，各自使用独立的 CS）\");",
+      "model": "deepseek-chat",
+      "updatedAt": "2027-01-01T09:00:22.376Z"
     },
     "437e12336f83d2a49cf8c84db59f6c733ccd9126fe6eca8a08fa7019ec76a9c4": {
       "zh": "                        （amoled18-v2、mosaico；在 --board custom 下驱动 lsm6ds3，并让 aht20 漂移）\");",
@@ -187,6 +207,11 @@
       "zh": "<span class=\"kicker\">ESP32 · S3 · C3 · C5 · C6 · P4 · S31 — Xtensa 与 RISC-V</span>",
       "model": "deepseek-chat",
       "updatedAt": "2026-12-26T02:28:34.659Z"
+    },
+    "56fd0e7895df306b793da90570bca341f9c69f8c5d45edd34026e33fc233fc18": {
+      "zh": "eprintln!(\"                                                 （st7789-240x240、st7789-170x320、st7789-135x240：较小的眼镜屏）\");",
+      "model": "deepseek-chat",
+      "updatedAt": "2027-01-01T09:00:22.376Z"
     },
     "589da1992d20caeaef397e43993f1bcf7cbf98e51fdda9f70b78ce5ec4508a74": {
       "zh": "如果 o.uart_tcp.is_some() && o.uart_tcp == o.uart1_tcp && !o.uart_tcp.as_deref().is_some_and(|a| a.ends_with(\":0\")) { usage_error(\"--uart-tcp 与 --uart1-tcp 需要使用不同的地址\"); }",
@@ -298,6 +323,11 @@
       "model": "deepseek-chat",
       "updatedAt": "2026-11-26T04:38:58.626Z"
     },
+    "98b526ebc03fde7ce190b57a26ab73b5867b31b01b1d0b48820c70bf63112f43": {
+      "zh": "<p>每个演示都是真实的固件镜像。它在本标签页内通过真实的 ROM 启动。没有任何内容在服务器上运行。首次加载会获取模拟器（约 5 MB）。之后的固件都很小，但 Linux 的 16 MB 闪存和 Pocket Tank 的 7.6 MB 模型除外。<a href=\"https://eric2100.github.io/esp32sim/\"><span lang=\"zh-Hant\">繁體中文版</span> ↗</a>（社区翻译）</p>",
+      "model": "deepseek-chat",
+      "updatedAt": "2027-01-01T09:00:22.376Z"
+    },
     "98bffae2645d59a4fef1e59fe545d041965a5a4877c115679935e60f5b4cd067": {
       "zh": "eprintln!(\"                        顺时针（0、90、180、270），--web 页面也以此起始，同其 ?rotate=N\");",
       "model": "deepseek-chat",
@@ -328,6 +358,11 @@
       "model": "deepseek-chat",
       "updatedAt": "2026-12-26T02:28:37.549Z"
     },
+    "9f5031af702e7ccea981f82ed5123121b88faf1632a99e8dec9c681e66919431": {
+      "zh": "eprintln!(\"                        SPI     SCLK:MOSI:CS:DC:st7735|st7789|ili9341|ili9486|ili9488|gc9b72|gc9d01|gc9a01  位操作驱动的 DCS 面板\");",
+      "model": "deepseek-chat",
+      "updatedAt": "2027-01-01T09:00:22.376Z"
+    },
     "a00b7ada382d17ae5c7dea7020eb5748bd0b1f1422ded0a5c7cacb98bb5ad2f1": {
       "zh": "<div class=\"go\"><a href=\"https://github.com/mikroverk/esp32sim/releases/tag/v0.5.0\">发行说明与下载</a></div>",
       "model": "deepseek-chat",
@@ -352,6 +387,16 @@
       "zh": "eprintln!(\"                        SPI     SCLK:MOSI:CS:RS:ili9225  176x220 面板，自带索引/数据寄存器\");",
       "model": "deepseek-chat",
       "updatedAt": "2026-12-26T02:28:36.646Z"
+    },
+    "b1c5be25203b0db318936010164bbfb63845d5948163ea111415aae92270f392": {
+      "zh": "<div class=\"row\"><a href=\"https://github.com/mikroverk/esp32sim\">源代码</a><a href=\"https://github.com/mikroverk/esp32sim#readme\">README</a><a href=\"https://github.com/mikroverk/esp32sim/blob/main/LICENSE\">MIT 许可证</a><a href=\"https://github.com/mikroverk/esp32sim/releases\">发布版本</a><a href=\"https://eric2100.github.io/esp32sim/\" title=\"社区翻译\" lang=\"zh-Hant\">繁體中文 ↗</a></div>",
+      "model": "deepseek-chat",
+      "updatedAt": "2027-01-01T09:00:22.376Z"
+    },
+    "b1f747b4d794854692aa2409c3723cee25f0f42b76ac093f19375610544112b7": {
+      "zh": "\"--efuse-user-data\" => o.efuse_user_data = Some(efuse_text(&next()).unwrap_or_else(|| usage_error(\"--efuse-user-data：需要 1 到 32 字节的文本\"))),",
+      "model": "deepseek-chat",
+      "updatedAt": "2027-01-01T09:00:22.376Z"
     },
     "b596a70800106d75b3db6fe47de561dc78d1b14f572c62c6918f263f9fc0c4d7": {
       "zh": "  --imu-motion N        脚本化传感器运动：0 静止，1 为 30 秒倾斜/翻转/摇晃脚本\");",
